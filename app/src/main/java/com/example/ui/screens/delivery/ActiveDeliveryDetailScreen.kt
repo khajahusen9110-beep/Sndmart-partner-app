@@ -505,6 +505,10 @@ try {
                                 Column {
                                     Text(text = "2. Drop: ${assignment.customerName}", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
                                     Text(text = assignment.customerAddress, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (assignment.customerLocationLive) Text(
+                                        text = "📍 Navigation uses the customer's phone location from when the order was placed",
+                                        style = MaterialTheme.typography.labelSmall, color = Color(0xFF2E7D32), modifier = Modifier.testTag("drop_is_live_location")
+                                    )
                                     val deliveryInstr = assignment.orders?.deliveryInstructions?.takeIf { it.isNotBlank() }
                                     if (deliveryInstr != null) {
                                         Spacer(modifier = Modifier.height(4.dp))

@@ -119,6 +119,8 @@ data class DeliveryAssignment(
     val customerPhone: String = "",
     val customerLat: Double = 15.8080,
     val customerLng: Double = 76.7680,
+    /** true when customerLat/Lng is the customer's phone location from order time (not the saved address pin) */
+    val customerLocationLive: Boolean = false,
     val itemsSummary: String = "",
     val itemCount: Int = 1,
     val totalAmount: Double = 0.0,
@@ -186,6 +188,7 @@ data class VendorDbModel(
 /** The customer's real position when the order was placed (phone GPS), with its accuracy and the distance from the saved address pin. */
 @JsonClass(generateAdapter = true)
 data class OrderLiveLocation(
+    @Json(name = "order_id") val orderId: String? = null,
     val lat: Double = 0.0,
     val lng: Double = 0.0,
     @Json(name = "accuracy_m") val accuracyM: Double? = null,

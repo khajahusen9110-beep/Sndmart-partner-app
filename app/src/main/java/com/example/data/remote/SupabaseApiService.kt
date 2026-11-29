@@ -172,6 +172,15 @@ interface SupabaseApiService {
         @Query("select") select: String = "lat,lng,accuracy_m,distance_from_address_m"
     ): Response<List<OrderLiveLocation>>
 
+    // The phone location of many orders at once (one request for the whole list)
+    @GET("rest/v1/order_locations")
+    suspend fun getOrderLiveLocations(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") bearerToken: String,
+        @Query("order_id") inFilter: String,
+        @Query("select") select: String = "order_id,lat,lng,accuracy_m,distance_from_address_m"
+    ): Response<List<OrderLiveLocation>>
+
     // The drop address of the partner's own orders, WITHOUT the customer's phone (calls go through the Sndmart masked number)
     @POST("rest/v1/rpc/partner_order_addresses")
     suspend fun partnerOrderAddresses(

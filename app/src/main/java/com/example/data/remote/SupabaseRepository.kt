@@ -2234,6 +2234,18 @@ class SupabaseRepository(
             }
         }
 
+        // The customer's phone location from order time: this is where the order is delivered, not the saved address pin.
+        val liveByOrder = mutableMapOf<String, OrderLiveLocation>()
+        try {
+            val ids = rawList.map { it.orderId }.filter { it.isNotBlank() }.distinct()
+            if (ids.isNotEmpty()) {
+                val res = apiService.getOrderLiveLocations(apiKey = prefs.customSupabaseKey, bearerToken = "Bearer $token", inFilter = "in.(${ids.joinToString(",")})")
+                res.body()?.forEach { l -> val oid = l.orderId; if (res.isSuccessful && oid != null && (l.lat != 0.0 || l.lng != 0.0) && (l.accuracyM == null || l.accuracyM <= 150.0)) liveByOrder[oid] = l }
+            }
+        } catch (e: Exception) {
+            Log.d("SupabaseRepo", "Live locations fetch error: ${e.message}")
+        }
+
         return rawList.map { assignment ->
             val order = assignment.orders ?: fetchedOrdersMap[assignment.orderId]
             val vendor = order?.vendors
@@ -2265,8 +2277,8 @@ class SupabaseRepository(
             }
 
             // Determine drop location
-            val customerLat: Double
-            val customerLng: Double
+            var customerLat: Double
+            var customerLng: Double
             val customerName: String
             val customerPhone: String
             val customerAddressStr: String
@@ -2290,6 +2302,9 @@ class SupabaseRepository(
                 customerAddressStr = assignment.customerAddress.ifBlank { "Customer Delivery Destination" }
             }
 
+            val live = liveByOrder[assignment.orderId]
+            if (live != null) { customerLat = live.lat; customerLng = live.lng }
+
             val pickupDistKm = partnerLocation?.let { calculateDistanceKm(it.first, it.second, storeLat, storeLng) }
                 ?: assignment.estimatedPickupDistanceKm
             val dropDistKm = calculateDistanceKm(storeLat, storeLng, customerLat, customerLng)
@@ -2306,6 +2321,7 @@ class SupabaseRepository(
                 storePhone = storePhone,
                 customerLat = customerLat,
                 customerLng = customerLng,
+                customerLocationLive = live != null,
                 customerName = customerName,
                 customerPhone = customerPhone,
                 customerAddress = customerAddressStr,
