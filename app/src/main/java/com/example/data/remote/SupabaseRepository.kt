@@ -2291,7 +2291,7 @@ class SupabaseRepository(
                 customerPhone = customerPhone,
                 customerAddress = customerAddressStr,
                 orderNumber = order?.orderNumber ?: assignment.orderNumber,
-                totalAmount = order?.totalAmount ?: assignment.totalAmount,
+                totalAmount = (if (order?.advanceState == "paid") order.codAmount else null) ?: order?.totalAmount ?: assignment.totalAmount,
                 deliveryFee = cityEarningPerOrder ?: order?.deliveryFee ?: assignment.deliveryFee,
                 paymentMode = order?.paymentMethod ?: assignment.paymentMode,
                 paymentStatus = order?.paymentStatus ?: assignment.paymentStatus,

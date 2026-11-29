@@ -157,6 +157,9 @@ data class OrderDbModel(
     @Json(name = "delivery_fee") val deliveryFee: Double? = null,
     @Json(name = "payment_method") val paymentMethod: String? = null,
     @Json(name = "payment_status") val paymentStatus: String? = null,
+    /** Cash on Delivery with an advance paid online: the rider collects only cod_amount, not the full total */
+    @Json(name = "advance_state") val advanceState: String? = null,
+    @Json(name = "cod_amount") val codAmount: Double? = null,
     @Json(name = "delivery_instructions") val deliveryInstructions: String? = null,
     @Json(name = "delivery_type") val deliveryType: String? = null,
     @Json(name = "scheduled_for") val scheduledFor: String? = null,

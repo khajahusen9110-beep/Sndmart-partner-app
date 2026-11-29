@@ -34,7 +34,7 @@ fun GroupPickupsCard(
     val toCollect = mine.filter { !isPickedUp(it) }
     val collected = mine.filter { isPickedUp(it) }
     val route = planPickupRoute(partnerLat, partnerLng, toCollect)
-    val cashTotal = mine.filter { (it.orders?.paymentMethod ?: "").lowercase() in setOf("cash", "cod") }.sumOf { it.orders?.totalAmount ?: it.totalAmount }
+    val cashTotal = mine.filter { (it.orders?.paymentMethod ?: "").lowercase() in setOf("cash", "cod") }.sumOf { o -> (if (o.orders?.advanceState == "paid") o.orders?.codAmount else null) ?: o.orders?.totalAmount ?: o.totalAmount }
     val purple = Color(0xFF5B21B6)
     Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFEDE9FE), modifier = modifier.fillMaxWidth().testTag("group_pickups")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
