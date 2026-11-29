@@ -2215,10 +2215,29 @@ class SupabaseRepository(
             }
         }
 
+        // The drop address comes without the customer's phone. When the embedded address is missing (the database hides
+        // the raw address row from partners), fetch it with partner_order_addresses.
+        val needAddressFor = rawList.mapNotNull { a -> (a.orders ?: fetchedOrdersMap[a.orderId])?.takeIf { it.customerAddresses == null }?.id }.distinct()
+        val addressByOrder = mutableMapOf<String, CustomerAddressDbModel>()
+        if (needAddressFor.isNotEmpty()) {
+            try {
+                val res = apiService.partnerOrderAddresses(
+                    apiKey = prefs.customSupabaseKey,
+                    bearerToken = "Bearer $token",
+                    params = mapOf("p_order_ids" to needAddressFor)
+                )
+                res.body()?.forEach { a ->
+                    addressByOrder[a.orderId] = CustomerAddressDbModel(id = a.id ?: "", userId = a.userId, lat = a.lat, lng = a.lng, recipientName = a.recipientName, addressLine = a.addressLine, landmark = a.landmark, city = a.city, pincode = a.pincode)
+                }
+            } catch (e: Exception) {
+                Log.d("SupabaseRepo", "Drop address fetch error: ${e.message}")
+            }
+        }
+
         return rawList.map { assignment ->
             val order = assignment.orders ?: fetchedOrdersMap[assignment.orderId]
             val vendor = order?.vendors
-            val customerAddress = order?.customerAddresses
+            val customerAddress = order?.customerAddresses ?: order?.id?.let { addressByOrder[it] }
             val city = order?.cities
 
             // Determine pickup location
@@ -2256,7 +2275,7 @@ class SupabaseRepository(
                 customerLat = customerAddress.lat
                 customerLng = customerAddress.lng
                 customerName = customerAddress.recipientName ?: assignment.customerName.ifBlank { "Customer" }
-                customerPhone = customerAddress.phone ?: assignment.customerPhone
+                customerPhone = "" // never kept: calls go through the Sndmart masked number
                 customerAddressStr = listOfNotNull(
                     customerAddress.addressLine,
                     customerAddress.landmark,
@@ -2267,7 +2286,7 @@ class SupabaseRepository(
                 customerLat = assignment.customerLat ?: (storeLat + 0.008)
                 customerLng = assignment.customerLng ?: (storeLng + 0.008)
                 customerName = assignment.customerName.ifBlank { "Customer" }
-                customerPhone = assignment.customerPhone
+                customerPhone = ""
                 customerAddressStr = assignment.customerAddress.ifBlank { "Customer Delivery Destination" }
             }
 

@@ -206,6 +206,21 @@ data class CustomerAddressDbModel(
     val pincode: String? = null
 )
 
+/** One drop address of the partner's own orders, from partner_order_addresses (never carries the customer's phone) */
+@JsonClass(generateAdapter = true)
+data class PartnerOrderAddress(
+    @Json(name = "order_id") val orderId: String,
+    val id: String? = null,
+    @Json(name = "user_id") val userId: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    @Json(name = "recipient_name") val recipientName: String? = null,
+    @Json(name = "address_line") val addressLine: String? = null,
+    val landmark: String? = null,
+    val city: String? = null,
+    val pincode: String? = null
+)
+
 @JsonClass(generateAdapter = true)
 data class CityDbModel(
     val id: String,
