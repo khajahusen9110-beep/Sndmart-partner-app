@@ -516,7 +516,7 @@ try {
                                     }
                                 }
                             }
-                            PhoneCallButton(phoneNumber = assignment.customerPhone)
+                            MaskedCustomerCallButton(live = currentStatus !in listOf("delivered", "cancelled", "rejected"))
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
