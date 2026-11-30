@@ -529,7 +529,8 @@ try {
                     GroupPickupsCard(
                         current = assignment, all = allAssignments,
                         partnerLat = currentLocation.first, partnerLng = currentLocation.second,
-                        fetchItems = { oid -> viewModel.fetchOrderItems(oid) }
+                        fetchItems = { oid -> viewModel.fetchOrderItems(oid) },
+                        onOpenPickup = { viewModel.selectAssignmentForDetail(it) }
                     )
                 }
             }

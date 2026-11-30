@@ -422,11 +422,14 @@ fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCas
 
                 if (selectedAssignment != null) {
                     // Focused Active Assignment Detail & Step-by-Step flow
-                    ActiveDeliveryDetailScreen(
-                        assignment = selectedAssignment!!,
-                        viewModel = viewModel,
-                        onBack = { viewModel.selectAssignmentForDetail(null) }
-                    )
+                    // key: switching to another shop of a multi-shop trip starts that shop's screen fresh (photo, OTP)
+                    key(selectedAssignment!!.id) {
+                        ActiveDeliveryDetailScreen(
+                            assignment = selectedAssignment!!,
+                            viewModel = viewModel,
+                            onBack = { viewModel.selectAssignmentForDetail(null) }
+                        )
+                    }
                 } else {
                     Scaffold(
                         snackbarHost = { SnackbarHost(snackbarHostState) },

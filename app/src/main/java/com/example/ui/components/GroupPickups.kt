@@ -26,7 +26,8 @@ fun GroupPickupsCard(
     partnerLat: Double,
     partnerLng: Double,
     fetchItems: suspend (orderId: String) -> List<com.example.data.model.OrderItem>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenPickup: (DeliveryAssignment) -> Unit = {}
 ) {
     val gid = current.orders?.groupId ?: return
     val mine = all.filter { it.orders?.groupId == gid && it.status !in setOf("cancelled", "rejected") }
@@ -39,10 +40,11 @@ fun GroupPickupsCard(
     Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFEDE9FE), modifier = modifier.fillMaxWidth().testTag("group_pickups")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Multi-shop order: ${mine.size} shops, one customer", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = purple)
-            Text("Collect from the nearest shop first, then the next, and go to the customer last. One delivery code for all.", fontSize = 12.sp, color = Color(0xFF4B5563))
+            Text("Collect from the nearest shop first, then the next (a bag photo at every shop), and go to the customer last. One delivery code and one photo at the customer's door complete all the orders.", fontSize = 12.sp, color = Color(0xFF4B5563))
             collected.forEach { a -> PickupRow(a, "✓ Collected", null, false, fetchItems) }
             route.forEachIndexed { i, stop ->
-                PickupRow(stop.assignment, if (i == 0) "NEXT: go here" else "Then", stop.kmFromPrevious, i == 0, fetchItems, number = collected.size + i + 1)
+                PickupRow(stop.assignment, if (i == 0) "NEXT: go here" else "Then", stop.kmFromPrevious, i == 0, fetchItems, number = collected.size + i + 1,
+                    isCurrent = stop.assignment.id == current.id, onOpenPickup = onOpenPickup)
             }
             Surface(shape = RoundedCornerShape(10.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -59,7 +61,8 @@ fun GroupPickupsCard(
 @Composable
 private fun PickupRow(
     a: DeliveryAssignment, tag: String, km: Double?, highlight: Boolean,
-    fetchItems: suspend (String) -> List<com.example.data.model.OrderItem>, number: Int? = null
+    fetchItems: suspend (String) -> List<com.example.data.model.OrderItem>, number: Int? = null,
+    isCurrent: Boolean = false, onOpenPickup: (DeliveryAssignment) -> Unit = {}
 ) {
     var items by remember(a.orderId) { mutableStateOf<List<com.example.data.model.OrderItem>?>(null) }
     LaunchedEffect(a.orderId) { items = try { fetchItems(a.orderId) } catch (e: Exception) { null } }
@@ -77,6 +80,12 @@ private fun PickupRow(
                 OpenMapsButton(a.storeLat, a.storeLng, a.storeName, Modifier.weight(1f))
                 if (a.storePhone.isNotBlank()) PhoneCallButton(a.storePhone, Modifier.weight(1f))
             }
+            if (!isPickedUp(a) && !isCurrent) Button(
+                onClick = { com.example.util.AppFeedback.tap(); onOpenPickup(a) },
+                modifier = Modifier.fillMaxWidth().testTag("group_pickup_photo_${a.id}"),
+                shape = RoundedCornerShape(10.dp)
+            ) { Text("📷 Picked up + photo: ${a.storeName}", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            else if (!isPickedUp(a) && isCurrent) Text("⬇ Take this shop's bag photo and confirm below", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
         }
     }
 }

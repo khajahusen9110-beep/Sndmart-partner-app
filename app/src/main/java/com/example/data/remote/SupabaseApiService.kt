@@ -462,6 +462,14 @@ interface SupabaseApiService {
         @Body params: Map<String, String>
     ): Response<ResponseBody>
 
+    /** One OTP + one photo completes every shop's order of a multi-shop trip (a single order works too). */
+    @POST("rest/v1/rpc/delivery_partner_deliver_group")
+    suspend fun rpcDeliverGroup(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") bearerToken: String,
+        @Body params: Map<String, String>
+    ): Response<ResponseBody>
+
     @POST("rest/v1/rpc/delivery_partner_upsert_bank_details")
     suspend fun rpcUpsertBankDetails(
         @Header("apikey") apiKey: String,
