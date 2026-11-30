@@ -209,6 +209,18 @@ data class CustomerAddressDbModel(
     val pincode: String? = null
 )
 
+/** What the partner earns for the trip of one order (base + extra pickups + km); lead=false means the pay sits on the first order of the trip */
+@JsonClass(generateAdapter = true)
+data class PartnerTripPay(
+    @Json(name = "order_id") val orderId: String = "",
+    val total: Double = 0.0,
+    val lead: Boolean = true,
+    @Json(name = "km_pay") val kmPay: Double = 0.0,
+    @Json(name = "pickup_pay") val pickupPay: Double = 0.0,
+    @Json(name = "distance_km") val distanceKm: Double = 0.0,
+    val pickups: Int = 1
+)
+
 /** One drop address of the partner's own orders, from partner_order_addresses (never carries the customer's phone) */
 @JsonClass(generateAdapter = true)
 data class PartnerOrderAddress(
@@ -244,6 +256,11 @@ data class DeliveryEarning(
     val incentive: Double = 0.0,
     val penalty: Double = 0.0,
     @Json(name = "net_earning") val netEarning: Double = 0.0,
+    // breakdown of the delivery pay: base + extra pickups + km beyond the base distance
+    @Json(name = "km_pay") val kmPay: Double = 0.0,
+    @Json(name = "pickup_pay") val pickupPay: Double = 0.0,
+    @Json(name = "distance_km") val distanceKm: Double? = null,
+    @Json(name = "pickup_count") val pickupCount: Int = 1,
     val status: String = "approved", // pending, approved, paid
     @Json(name = "paid_at") val paidAt: String? = null,
     @Json(name = "created_at") val createdAt: String = ""

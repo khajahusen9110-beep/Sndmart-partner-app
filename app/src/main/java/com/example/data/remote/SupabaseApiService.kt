@@ -172,6 +172,14 @@ interface SupabaseApiService {
         @Query("select") select: String = "lat,lng,accuracy_m,distance_from_address_m"
     ): Response<List<OrderLiveLocation>>
 
+    // What the partner earns for each trip (base + extra pickups + km), so the offer shows the real amount
+    @POST("rest/v1/rpc/partner_trip_pays")
+    suspend fun partnerTripPays(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") bearerToken: String,
+        @Body params: Map<String, @JvmSuppressWildcards Any>
+    ): Response<List<PartnerTripPay>>
+
     // The phone location of many orders at once (one request for the whole list)
     @GET("rest/v1/order_locations")
     suspend fun getOrderLiveLocations(
@@ -234,7 +242,7 @@ interface SupabaseApiService {
         @Header("apikey") apiKey: String,
         @Header("Authorization") bearerToken: String,
         @Query("delivery_partner_id") partnerIdFilter: String,
-        @Query("select") select: String = "id,delivery_partner_id,order_id,source,delivery_fee,incentive,penalty,net_earning,status,paid_at,created_at",
+        @Query("select") select: String = "id,delivery_partner_id,order_id,source,delivery_fee,incentive,penalty,net_earning,km_pay,pickup_pay,distance_km,pickup_count,status,paid_at,created_at",
         @Query("order") order: String = "created_at.desc",
         @Query("limit") limit: Int = 20,
         @Query("offset") offset: Int = 0

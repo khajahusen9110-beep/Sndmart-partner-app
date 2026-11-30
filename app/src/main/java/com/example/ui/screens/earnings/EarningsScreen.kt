@@ -400,10 +400,19 @@ fun EarningItemCard(earning: DeliveryEarning) {
                 if (earning.source == "weekly_incentive") {
                     Text(text = "Weekly bonus: +₹${earning.incentive.toInt()}", style = MaterialTheme.typography.labelSmall.copy(color = EmeraldPrimary, fontWeight = FontWeight.Bold))
                 } else {
-                    Text(text = "Base Delivery: ₹${earning.deliveryFee.toInt()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                    val base = (earning.deliveryFee - earning.kmPay - earning.pickupPay).coerceAtLeast(0.0)
+                    val parts = buildList {
+                        if (earning.source == "delivery_group_extra") add("Same trip, paid on the first order")
+                        else {
+                            add("Base ₹${base.toInt()}")
+                            if (earning.pickupPay > 0) add("Extra pickup ₹${earning.pickupPay.toInt()}")
+                            if (earning.kmPay > 0) add("Distance ₹${earning.kmPay.toInt()}")
+                        }
+                    }
+                    Text(text = parts.joinToString(" + "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                 }
                 if (earning.incentive > 0 && earning.source != "weekly_incentive") {
-                    Text(text = "Peak Surge: +₹${earning.incentive.toInt()}", style = MaterialTheme.typography.labelSmall.copy(color = EmeraldPrimary, fontWeight = FontWeight.Bold))
+                    Text(text = "Bonus: +₹${earning.incentive.toInt()}", style = MaterialTheme.typography.labelSmall.copy(color = EmeraldPrimary, fontWeight = FontWeight.Bold))
                 }
                 StatusPill(
                     text = earning.status,

@@ -2246,6 +2246,18 @@ class SupabaseRepository(
             Log.d("SupabaseRepo", "Live locations fetch error: ${e.message}")
         }
 
+        // What each trip pays the partner (base + extra pickups + km), so the offer and the delivery screen show the real amount
+        val tripPayByOrder = mutableMapOf<String, PartnerTripPay>()
+        try {
+            val ids = rawList.map { it.orderId }.filter { it.isNotBlank() }.distinct()
+            if (ids.isNotEmpty()) {
+                val res = apiService.partnerTripPays(apiKey = prefs.customSupabaseKey, bearerToken = "Bearer $token", params = mapOf("p_order_ids" to ids))
+                if (res.isSuccessful) res.body()?.forEach { t -> tripPayByOrder[t.orderId] = t }
+            }
+        } catch (e: Exception) {
+            Log.d("SupabaseRepo", "Trip pay fetch error: ${e.message}")
+        }
+
         return rawList.map { assignment ->
             val order = assignment.orders ?: fetchedOrdersMap[assignment.orderId]
             val vendor = order?.vendors
@@ -2327,7 +2339,7 @@ class SupabaseRepository(
                 customerAddress = customerAddressStr,
                 orderNumber = order?.orderNumber ?: assignment.orderNumber,
                 totalAmount = (if (order?.advanceState == "paid") order.codAmount else null) ?: order?.totalAmount ?: assignment.totalAmount,
-                deliveryFee = cityEarningPerOrder ?: order?.deliveryFee ?: assignment.deliveryFee,
+                deliveryFee = tripPayByOrder[assignment.orderId]?.total ?: cityEarningPerOrder ?: order?.deliveryFee ?: assignment.deliveryFee,
                 paymentMode = order?.paymentMethod ?: assignment.paymentMode,
                 paymentStatus = order?.paymentStatus ?: assignment.paymentStatus,
                 estimatedPickupDistanceKm = pickupDistKm,
