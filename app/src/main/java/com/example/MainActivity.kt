@@ -354,6 +354,7 @@ fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCas
 
     optionalUpdateInfo?.let { info ->
         AlertDialog(
+            modifier = com.example.util.TapFeedbackModifier,
             onDismissRequest = { viewModel.dismissOptionalUpdate() },
             icon = { Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = EmeraldPrimary) },
             title = { Text("Update available") },

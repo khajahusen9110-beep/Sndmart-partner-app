@@ -315,6 +315,7 @@ private fun ActionButton(text: String, busy: Boolean, onClick: () -> Unit) {
 private fun CodeDialog(title: String, hint: String, onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
     var code by remember { mutableStateOf("") }
     AlertDialog(
+        modifier = com.example.util.TapFeedbackModifier,
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

@@ -329,6 +329,7 @@ fun EarningsScreen(
     if (showRemittanceDialog && settlement != null) {
         // City has a settlement UPI ID: pay the whole cash in hand by UPI.
         AlertDialog(
+            modifier = com.example.util.TapFeedbackModifier,
             onDismissRequest = { showRemittanceDialog = false },
             title = { Text("Settle cash by UPI") },
             text = {

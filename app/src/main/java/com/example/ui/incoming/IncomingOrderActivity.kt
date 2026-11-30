@@ -247,6 +247,7 @@ private fun IncomingOrderScreen(
     Surface(
         modifier = Modifier
             .fillMaxSize()
+            .then(com.example.util.TapFeedbackModifier)
             .testTag("incoming_order_screen"),
         color = if (alert.isHelper) Color(0xFF0B2A6B) else Color(0xFF0B3D2E) // helper bookings: blue; delivery orders: green
     ) {
@@ -365,7 +366,7 @@ private fun IncomingOrderScreen(
             Spacer(Modifier.height(28.dp))
 
             Button(
-                onClick = onAccept,
+                onClick = { com.example.util.AppFeedback.confirm(); onAccept() },
                 enabled = !busy,
                 modifier = Modifier
                     .fillMaxWidth()

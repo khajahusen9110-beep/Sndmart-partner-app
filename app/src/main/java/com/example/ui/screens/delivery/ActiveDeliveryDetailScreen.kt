@@ -933,6 +933,7 @@ try {
                                         viewModel.showMessage("Mandatory: Please photograph and upload the packed order bag first")
                                         return@Button
                                     }
+                                    com.example.util.AppFeedback.confirm()
                                     viewModel.markPickedUp(
                                         assignment.id,
                                         currentPickupPhotoPath
@@ -1232,6 +1233,7 @@ try {
                                         otp = deliveryOtp,
                                         photoUrl = currentDropPhotoPath
                                     ) { success ->
+                                        if (success) com.example.util.AppFeedback.confirm() else com.example.util.AppFeedback.error()
                                         if (success) {
                                             if (isCashOnDelivery(assignment.paymentMode)) {
                                                 showCodCashDialog = true

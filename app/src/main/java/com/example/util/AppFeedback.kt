@@ -35,9 +35,42 @@ object AppFeedback {
         if (enabled) tap() // let the rider feel it right away
     }
 
-    /** Any button tap: a soft tick. */
+    /** Any button tap: a crisp, light tick (the phone's own TICK effect where there is one). */
     fun tap() {
-        if (tapEnabled) vibrate(9)
+        if (tapEnabled) play(VibrationEffect.EFFECT_TICK, fallbackMs = 14, fallbackAmp = 90)
+    }
+
+    /** An important action went through (accept, pickup confirmed, delivered): a firmer click. */
+    fun confirm() {
+        if (tapEnabled) play(VibrationEffect.EFFECT_CLICK, fallbackMs = 28, fallbackAmp = 180)
+    }
+
+    /** Something was refused or failed: two short buzzes. */
+    fun error() {
+        if (!tapEnabled) return
+        try {
+            val v = vibrator() ?: return
+            if (!v.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 25, 60, 25), -1))
+            else @Suppress("DEPRECATION") v.vibrate(longArrayOf(0, 25, 60, 25), -1)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun play(effect: Int, fallbackMs: Long, fallbackAmp: Int) {
+        try {
+            val v = vibrator() ?: return
+            if (!v.hasVibrator()) return
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> v.vibrate(VibrationEffect.createPredefined(effect))
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    val amp = if (v.hasAmplitudeControl()) fallbackAmp else VibrationEffect.DEFAULT_AMPLITUDE
+                    v.vibrate(VibrationEffect.createOneShot(fallbackMs, amp))
+                }
+                else -> @Suppress("DEPRECATION") v.vibrate(fallbackMs)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun vibrator(): Vibrator? {
