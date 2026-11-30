@@ -413,6 +413,42 @@ fun PhoneCallButton(
     }
 }
 
+/**
+ * Call the customer through the Sndmart masked number: the customer's real number is never dialled or shown.
+ * [live] is false once the order is delivered / cancelled: then no call button, only a short note.
+ */
+@Composable
+fun MaskedCustomerCallButton(live: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    Column(modifier = modifier, horizontalAlignment = Alignment.End) {
+        if (live) {
+            OutlinedButton(
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${com.example.util.MASKED_CALL_NUMBER}")))
+                    } catch (e: Exception) {
+                        // no dialer on this phone
+                    }
+                },
+                modifier = Modifier.testTag("call_button"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldPrimary),
+                border = ButtonDefaults.outlinedButtonBorder.copy(brush = Brush.linearGradient(listOf(EmeraldPrimary, TealSecondary)))
+            ) {
+                Icon(imageVector = Icons.Default.Call, contentDescription = "Call customer", modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Call", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Text(
+            text = if (live) "${com.example.util.MASKED_CALL_HINT_KN}\n${com.example.util.MASKED_CALL_HINT_EN}" else "${com.example.util.MASKED_CALL_CLOSED_KN}\n${com.example.util.MASKED_CALL_CLOSED_EN}",
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp).widthIn(max = 180.dp).testTag("masked_call_hint")
+        )
+    }
+}
+
 @Composable
 fun CountdownRing(
     secondsRemaining: Int,

@@ -119,6 +119,8 @@ data class DeliveryAssignment(
     val customerPhone: String = "",
     val customerLat: Double = 15.8080,
     val customerLng: Double = 76.7680,
+    /** true when customerLat/Lng is the customer's phone location from order time (not the saved address pin) */
+    val customerLocationLive: Boolean = false,
     val itemsSummary: String = "",
     val itemCount: Int = 1,
     val totalAmount: Double = 0.0,
@@ -157,6 +159,9 @@ data class OrderDbModel(
     @Json(name = "delivery_fee") val deliveryFee: Double? = null,
     @Json(name = "payment_method") val paymentMethod: String? = null,
     @Json(name = "payment_status") val paymentStatus: String? = null,
+    /** Cash on Delivery with an advance paid online: the rider collects only cod_amount, not the full total */
+    @Json(name = "advance_state") val advanceState: String? = null,
+    @Json(name = "cod_amount") val codAmount: Double? = null,
     @Json(name = "delivery_instructions") val deliveryInstructions: String? = null,
     @Json(name = "delivery_type") val deliveryType: String? = null,
     @Json(name = "scheduled_for") val scheduledFor: String? = null,
@@ -183,6 +188,7 @@ data class VendorDbModel(
 /** The customer's real position when the order was placed (phone GPS), with its accuracy and the distance from the saved address pin. */
 @JsonClass(generateAdapter = true)
 data class OrderLiveLocation(
+    @Json(name = "order_id") val orderId: String? = null,
     val lat: Double = 0.0,
     val lng: Double = 0.0,
     @Json(name = "accuracy_m") val accuracyM: Double? = null,
@@ -197,6 +203,33 @@ data class CustomerAddressDbModel(
     val lng: Double? = null,
     @Json(name = "recipient_name") val recipientName: String? = null,
     val phone: String? = null,
+    @Json(name = "address_line") val addressLine: String? = null,
+    val landmark: String? = null,
+    val city: String? = null,
+    val pincode: String? = null
+)
+
+/** What the partner earns for the trip of one order (base + extra pickups + km); lead=false means the pay sits on the first order of the trip */
+@JsonClass(generateAdapter = true)
+data class PartnerTripPay(
+    @Json(name = "order_id") val orderId: String = "",
+    val total: Double = 0.0,
+    val lead: Boolean = true,
+    @Json(name = "km_pay") val kmPay: Double = 0.0,
+    @Json(name = "pickup_pay") val pickupPay: Double = 0.0,
+    @Json(name = "distance_km") val distanceKm: Double = 0.0,
+    val pickups: Int = 1
+)
+
+/** One drop address of the partner's own orders, from partner_order_addresses (never carries the customer's phone) */
+@JsonClass(generateAdapter = true)
+data class PartnerOrderAddress(
+    @Json(name = "order_id") val orderId: String,
+    val id: String? = null,
+    @Json(name = "user_id") val userId: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    @Json(name = "recipient_name") val recipientName: String? = null,
     @Json(name = "address_line") val addressLine: String? = null,
     val landmark: String? = null,
     val city: String? = null,
@@ -223,6 +256,11 @@ data class DeliveryEarning(
     val incentive: Double = 0.0,
     val penalty: Double = 0.0,
     @Json(name = "net_earning") val netEarning: Double = 0.0,
+    // breakdown of the delivery pay: base + extra pickups + km beyond the base distance
+    @Json(name = "km_pay") val kmPay: Double = 0.0,
+    @Json(name = "pickup_pay") val pickupPay: Double = 0.0,
+    @Json(name = "distance_km") val distanceKm: Double? = null,
+    @Json(name = "pickup_count") val pickupCount: Int = 1,
     val status: String = "approved", // pending, approved, paid
     @Json(name = "paid_at") val paidAt: String? = null,
     @Json(name = "created_at") val createdAt: String = ""

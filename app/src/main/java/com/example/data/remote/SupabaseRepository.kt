@@ -2215,10 +2215,53 @@ class SupabaseRepository(
             }
         }
 
+        // The drop address comes without the customer's phone. When the embedded address is missing (the database hides
+        // the raw address row from partners), fetch it with partner_order_addresses.
+        val needAddressFor = rawList.mapNotNull { a -> (a.orders ?: fetchedOrdersMap[a.orderId])?.takeIf { it.customerAddresses == null }?.id }.distinct()
+        val addressByOrder = mutableMapOf<String, CustomerAddressDbModel>()
+        if (needAddressFor.isNotEmpty()) {
+            try {
+                val res = apiService.partnerOrderAddresses(
+                    apiKey = prefs.customSupabaseKey,
+                    bearerToken = "Bearer $token",
+                    params = mapOf("p_order_ids" to needAddressFor)
+                )
+                res.body()?.forEach { a ->
+                    addressByOrder[a.orderId] = CustomerAddressDbModel(id = a.id ?: "", userId = a.userId, lat = a.lat, lng = a.lng, recipientName = a.recipientName, addressLine = a.addressLine, landmark = a.landmark, city = a.city, pincode = a.pincode)
+                }
+            } catch (e: Exception) {
+                Log.d("SupabaseRepo", "Drop address fetch error: ${e.message}")
+            }
+        }
+
+        // The customer's phone location from order time: this is where the order is delivered, not the saved address pin.
+        val liveByOrder = mutableMapOf<String, OrderLiveLocation>()
+        try {
+            val ids = rawList.map { it.orderId }.filter { it.isNotBlank() }.distinct()
+            if (ids.isNotEmpty()) {
+                val res = apiService.getOrderLiveLocations(apiKey = prefs.customSupabaseKey, bearerToken = "Bearer $token", inFilter = "in.(${ids.joinToString(",")})")
+                res.body()?.forEach { l -> val oid = l.orderId; if (res.isSuccessful && oid != null && (l.lat != 0.0 || l.lng != 0.0) && (l.accuracyM == null || l.accuracyM <= 150.0)) liveByOrder[oid] = l }
+            }
+        } catch (e: Exception) {
+            Log.d("SupabaseRepo", "Live locations fetch error: ${e.message}")
+        }
+
+        // What each trip pays the partner (base + extra pickups + km), so the offer and the delivery screen show the real amount
+        val tripPayByOrder = mutableMapOf<String, PartnerTripPay>()
+        try {
+            val ids = rawList.map { it.orderId }.filter { it.isNotBlank() }.distinct()
+            if (ids.isNotEmpty()) {
+                val res = apiService.partnerTripPays(apiKey = prefs.customSupabaseKey, bearerToken = "Bearer $token", params = mapOf("p_order_ids" to ids))
+                if (res.isSuccessful) res.body()?.forEach { t -> tripPayByOrder[t.orderId] = t }
+            }
+        } catch (e: Exception) {
+            Log.d("SupabaseRepo", "Trip pay fetch error: ${e.message}")
+        }
+
         return rawList.map { assignment ->
             val order = assignment.orders ?: fetchedOrdersMap[assignment.orderId]
             val vendor = order?.vendors
-            val customerAddress = order?.customerAddresses
+            val customerAddress = order?.customerAddresses ?: order?.id?.let { addressByOrder[it] }
             val city = order?.cities
 
             // Determine pickup location
@@ -2246,8 +2289,8 @@ class SupabaseRepository(
             }
 
             // Determine drop location
-            val customerLat: Double
-            val customerLng: Double
+            var customerLat: Double
+            var customerLng: Double
             val customerName: String
             val customerPhone: String
             val customerAddressStr: String
@@ -2256,7 +2299,7 @@ class SupabaseRepository(
                 customerLat = customerAddress.lat
                 customerLng = customerAddress.lng
                 customerName = customerAddress.recipientName ?: assignment.customerName.ifBlank { "Customer" }
-                customerPhone = customerAddress.phone ?: assignment.customerPhone
+                customerPhone = "" // never kept: calls go through the Sndmart masked number
                 customerAddressStr = listOfNotNull(
                     customerAddress.addressLine,
                     customerAddress.landmark,
@@ -2267,9 +2310,12 @@ class SupabaseRepository(
                 customerLat = assignment.customerLat ?: (storeLat + 0.008)
                 customerLng = assignment.customerLng ?: (storeLng + 0.008)
                 customerName = assignment.customerName.ifBlank { "Customer" }
-                customerPhone = assignment.customerPhone
+                customerPhone = ""
                 customerAddressStr = assignment.customerAddress.ifBlank { "Customer Delivery Destination" }
             }
+
+            val live = liveByOrder[assignment.orderId]
+            if (live != null) { customerLat = live.lat; customerLng = live.lng }
 
             val pickupDistKm = partnerLocation?.let { calculateDistanceKm(it.first, it.second, storeLat, storeLng) }
                 ?: assignment.estimatedPickupDistanceKm
@@ -2287,12 +2333,13 @@ class SupabaseRepository(
                 storePhone = storePhone,
                 customerLat = customerLat,
                 customerLng = customerLng,
+                customerLocationLive = live != null,
                 customerName = customerName,
                 customerPhone = customerPhone,
                 customerAddress = customerAddressStr,
                 orderNumber = order?.orderNumber ?: assignment.orderNumber,
-                totalAmount = order?.totalAmount ?: assignment.totalAmount,
-                deliveryFee = cityEarningPerOrder ?: order?.deliveryFee ?: assignment.deliveryFee,
+                totalAmount = (if (order?.advanceState == "paid") order.codAmount else null) ?: order?.totalAmount ?: assignment.totalAmount,
+                deliveryFee = tripPayByOrder[assignment.orderId]?.total ?: cityEarningPerOrder ?: order?.deliveryFee ?: assignment.deliveryFee,
                 paymentMode = order?.paymentMethod ?: assignment.paymentMode,
                 paymentStatus = order?.paymentStatus ?: assignment.paymentStatus,
                 estimatedPickupDistanceKm = pickupDistKm,
