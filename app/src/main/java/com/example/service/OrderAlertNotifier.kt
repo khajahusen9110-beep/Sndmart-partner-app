@@ -34,6 +34,8 @@ data class OrderAlert(
     val paymentMode: String = "",
     val totalAmount: String = "",
     val deliveryFee: String = "",
+    /** JSON from the server push: every shop of the trip (name, address, km to the customer), whether the drop is the customer's phone location, and the pay breakdown. Empty when unknown. */
+    val details: String = "",
     val expiresAtIso: String? = null,
     /** "delivery" (a delivery offer) or "helper" (a Quick Helper booking request: assignmentId then holds the booking id). */
     val kind: String = KIND_DELIVERY
