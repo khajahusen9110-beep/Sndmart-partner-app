@@ -354,6 +354,7 @@ fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCas
 
     optionalUpdateInfo?.let { info ->
         AlertDialog(
+            modifier = com.example.util.TapFeedbackModifier,
             onDismissRequest = { viewModel.dismissOptionalUpdate() },
             icon = { Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = EmeraldPrimary) },
             title = { Text("Update available") },
@@ -421,11 +422,14 @@ fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCas
 
                 if (selectedAssignment != null) {
                     // Focused Active Assignment Detail & Step-by-Step flow
-                    ActiveDeliveryDetailScreen(
-                        assignment = selectedAssignment!!,
-                        viewModel = viewModel,
-                        onBack = { viewModel.selectAssignmentForDetail(null) }
-                    )
+                    // key: switching to another shop of a multi-shop trip starts that shop's screen fresh (photo, OTP)
+                    key(selectedAssignment!!.id) {
+                        ActiveDeliveryDetailScreen(
+                            assignment = selectedAssignment!!,
+                            viewModel = viewModel,
+                            onBack = { viewModel.selectAssignmentForDetail(null) }
+                        )
+                    }
                 } else {
                     Scaffold(
                         snackbarHost = { SnackbarHost(snackbarHostState) },

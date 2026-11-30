@@ -719,6 +719,7 @@ fun AuthScreen(
         var resetOtp by remember { mutableStateOf("") }
         var newPassword by remember { mutableStateOf("") }
         AlertDialog(
+            modifier = com.example.util.TapFeedbackModifier,
             onDismissRequest = { if (!isActionLoading) showForgotPasswordDialog = false },
             title = { Text("Reset Password") },
             text = {

@@ -309,7 +309,7 @@ fun PendingAssignmentCard(
                 }
 
                 Button(
-                    onClick = onAccept,
+                    onClick = { com.example.util.AppFeedback.confirm(); onAccept() },
                     modifier = Modifier
                         .weight(1.6f)
                         .height(48.dp)

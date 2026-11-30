@@ -164,6 +164,7 @@ class IncomingOrderActivity : ComponentActivity() {
         private const val EXTRA_PAYMENT = "alert_payment_mode"
         private const val EXTRA_TOTAL = "alert_total_amount"
         private const val EXTRA_FEE = "alert_delivery_fee"
+        private const val EXTRA_DETAILS = "alert_details"
         private const val EXTRA_EXPIRES = "alert_expires_at"
         private const val EXTRA_KIND = "alert_kind"
 
@@ -185,6 +186,7 @@ class IncomingOrderActivity : ComponentActivity() {
                 putExtra(EXTRA_PAYMENT, alert.paymentMode)
                 putExtra(EXTRA_TOTAL, alert.totalAmount)
                 putExtra(EXTRA_FEE, alert.deliveryFee)
+                putExtra(EXTRA_DETAILS, alert.details)
                 putExtra(EXTRA_EXPIRES, alert.expiresAtIso)
                 putExtra(EXTRA_KIND, alert.kind)
             }
@@ -202,6 +204,7 @@ class IncomingOrderActivity : ComponentActivity() {
                 paymentMode = intent?.getStringExtra(EXTRA_PAYMENT).orEmpty(),
                 totalAmount = intent?.getStringExtra(EXTRA_TOTAL).orEmpty(),
                 deliveryFee = intent?.getStringExtra(EXTRA_FEE).orEmpty(),
+                details = intent?.getStringExtra(EXTRA_DETAILS).orEmpty(),
                 expiresAtIso = intent?.getStringExtra(EXTRA_EXPIRES),
                 kind = intent?.getStringExtra(EXTRA_KIND) ?: OrderAlert.KIND_DELIVERY
             )
@@ -244,6 +247,7 @@ private fun IncomingOrderScreen(
     Surface(
         modifier = Modifier
             .fillMaxSize()
+            .then(com.example.util.TapFeedbackModifier)
             .testTag("incoming_order_screen"),
         color = if (alert.isHelper) Color(0xFF0B2A6B) else Color(0xFF0B3D2E) // helper bookings: blue; delivery orders: green
     ) {
@@ -307,8 +311,32 @@ private fun IncomingOrderScreen(
                             )
                         }
                     } else {
-                    InfoRow(Icons.Default.Storefront, "Pickup", listOf(alert.storeName, alert.storeAddress).filter { it.isNotBlank() }.joinToString("\n"))
-                    InfoRow(Icons.Default.LocationOn, "Drop", alert.customerAddress)
+                    val trip = remember(alert.details) { parseTripDetails(alert.details) }
+                    if (trip != null) {
+                        val parts = listOfNotNull(
+                            trip.base.takeIf { it > 0 }?.let { "Base ₹${it.toInt()}" },
+                            trip.pickupPay.takeIf { it > 0 }?.let { "Extra pickups ₹${it.toInt()}" },
+                            trip.kmPay.takeIf { it > 0 }?.let { "Distance ₹${it.toInt()}" }
+                        )
+                        if (parts.isNotEmpty()) Text(parts.joinToString(" + "), fontSize = 12.sp, color = Color(0xFF475569))
+                    }
+                    if (trip != null && trip.stores.isNotEmpty()) {
+                        InfoRow(
+                            Icons.Default.Storefront,
+                            if (trip.stores.size > 1) "Pickups (${trip.stores.size} shops, one customer)" else "Pickup",
+                            trip.stores.mapIndexed { i, s ->
+                                (if (trip.stores.size > 1) "${i + 1}. " else "") + listOf(s.name, s.address).filter { it.isNotBlank() }.joinToString(", ") +
+                                    (if (s.km > 0) "  (${"%.1f".format(s.km)} km from the customer)" else "")
+                            }.joinToString("\n")
+                        )
+                    } else {
+                        InfoRow(Icons.Default.Storefront, "Pickup", listOf(alert.storeName, alert.storeAddress).filter { it.isNotBlank() }.joinToString("\n"))
+                    }
+                    InfoRow(
+                        Icons.Default.LocationOn,
+                        if (trip?.live == true) "Drop: customer's phone location" else "Drop",
+                        listOf(alert.customerAddress, trip?.dropKm?.takeIf { it > 0 }?.let { "${"%.1f".format(it)} km from the farthest shop" }).filter { !it.isNullOrBlank() }.joinToString("\n")
+                    )
                     if (alert.totalAmount.isNotBlank()) {
                         val cash = isCashOnDelivery(alert.paymentMode)
                         Surface(
@@ -338,7 +366,7 @@ private fun IncomingOrderScreen(
             Spacer(Modifier.height(28.dp))
 
             Button(
-                onClick = onAccept,
+                onClick = { com.example.util.AppFeedback.confirm(); onAccept() },
                 enabled = !busy,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -389,5 +417,28 @@ private fun InfoRow(icon: ImageVector, label: String, value: String) {
             Text(label, fontSize = 12.sp, color = Color(0xFF64748B), fontWeight = FontWeight.SemiBold)
             Text(value, fontSize = 15.sp, color = Color(0xFF0F172A))
         }
+    }
+}
+
+
+/** The shops and pay of one offer, from the push's "details" JSON. null when the push had none (an older server or an offer found by polling). */
+private data class TripShop(val name: String, val address: String, val km: Double)
+private data class TripDetails(val stores: List<TripShop>, val live: Boolean, val dropKm: Double, val base: Double, val pickupPay: Double, val kmPay: Double)
+
+private fun parseTripDetails(json: String): TripDetails? {
+    if (json.isBlank()) return null
+    return try {
+        val o = org.json.JSONObject(json)
+        val arr = o.optJSONArray("stores") ?: org.json.JSONArray()
+        TripDetails(
+            stores = (0 until arr.length()).map { i -> arr.getJSONObject(i).let { TripShop(it.optString("name"), it.optString("address"), it.optDouble("km", 0.0)) } },
+            live = o.optBoolean("live", false),
+            dropKm = o.optDouble("drop_km", 0.0),
+            base = o.optDouble("base", 0.0),
+            pickupPay = o.optDouble("pickup_pay", 0.0),
+            kmPay = o.optDouble("km_pay", 0.0)
+        )
+    } catch (e: Exception) {
+        null
     }
 }

@@ -78,6 +78,7 @@ open class DeliveryPartnerFcmService : FirebaseMessagingService() {
                     paymentMode = data["payment_mode"].orEmpty(),
                     totalAmount = data["total_amount"].orEmpty(),
                     deliveryFee = data["delivery_fee"].orEmpty(),
+                    details = data["details"].orEmpty(),
                     expiresAtIso = data["expires_at"]
                 )
             )

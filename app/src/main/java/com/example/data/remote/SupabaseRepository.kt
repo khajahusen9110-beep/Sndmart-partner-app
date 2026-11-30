@@ -1665,7 +1665,7 @@ class SupabaseRepository(
                 return@withContext Result.failure(Exception("Delivery proof photo is required"))
             }
             ensureValidSession()
-            val response = apiService.rpcDeliver(
+            val response = apiService.rpcDeliverGroup(
                 apiKey = prefs.customSupabaseKey,
                 bearerToken = bearer(),
                 params = mapOf(
@@ -1679,12 +1679,22 @@ class SupabaseRepository(
                 return@withContext Result.failure(Exception(errorMessage(response, "Could not complete delivery")))
             }
 
-            localStages.remove(assignmentId)
+            // The server returns every assignment it completed (all shops of a multi-shop trip).
+            val doneIds = try {
+                val body = response.body()?.string().orEmpty()
+                val arr = org.json.JSONArray(body)
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("id")?.takeIf { s -> s.isNotBlank() } }
+            } catch (e: Exception) {
+                emptyList()
+            }.ifEmpty { listOf(assignmentId) }
             val target = _assignments.value.find { it.id == assignmentId }
-            updateLocalAssignment(assignmentId) {
-                it.copy(status = "delivered", deliveredAt = currentIsoTimestamp(), deliveredPhotoUrl = deliveredPhotoUrl)
+            doneIds.forEach { id ->
+                localStages.remove(id)
+                updateLocalAssignment(id) {
+                    it.copy(status = "delivered", deliveredAt = currentIsoTimestamp(), deliveredPhotoUrl = deliveredPhotoUrl)
+                }
             }
-            _currentPartner.update { it?.copy(totalDeliveries = it.totalDeliveries + 1) }
+            _currentPartner.update { it?.copy(totalDeliveries = it.totalDeliveries + doneIds.size) }
             addNotification(
                 "Delivery Completed! 🎉",
                 "Order ${target?.orderNumber.orEmpty()} successfully delivered.",

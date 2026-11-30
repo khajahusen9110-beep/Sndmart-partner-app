@@ -52,6 +52,7 @@ private fun Benefits() {
 @Composable
 fun HelperInviteDialog(status: String, onRequest: () -> Unit, onLater: () -> Unit) {
     AlertDialog(
+        modifier = com.example.util.TapFeedbackModifier,
         onDismissRequest = onLater,
         title = {
             Column {
