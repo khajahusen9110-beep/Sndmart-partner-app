@@ -43,7 +43,10 @@ class CashPayRulesTest {
     }
 
     @Test fun reopeningNeverAsksForMoreThanIsHeld() {
-        assertEquals(120.0, amountToReopen(120.0, 100.0)!!, 0.001)
+        // holds 60 with a 50 limit: the smallest payment (all of it, 60) is what is asked, never more than is held
+        assertEquals(60.0, amountToReopen(60.0, 50.0)!!, 0.001)
+        // holds 120 with a 100 limit: 21 would be enough, but the smallest payment is 100 (which leaves 20, below the limit)
+        assertEquals(100.0, amountToReopen(120.0, 100.0)!!, 0.001)
     }
 
     @Test fun typedAmountRoundsUpToPaise() {
