@@ -507,7 +507,15 @@ interface SupabaseApiService {
         @Body params: Map<String, String>
     ): Response<ResponseBody>
 
-    /** Online UPI payment of the whole cash in hand: {"action": "create" | "verify" | "sync", ...}. */
+    /** Records a UPI payment of a CUSTOM amount (smallest Rs 100, at most the cash held); pending until the city admin verifies. */
+    @POST("rest/v1/rpc/delivery_partner_submit_cash_settlement_amount")
+    suspend fun rpcSubmitCashSettlementAmount(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") bearerToken: String,
+        @Body params: Map<String, String>
+    ): Response<ResponseBody>
+
+    /** Online UPI payment of the cash in hand (or of "amount", a custom part of it): {"action": "create" | "verify" | "sync", ...}. */
     @POST("functions/v1/partner-cash-payment")
     suspend fun partnerCashPayment(
         @Header("apikey") apiKey: String,

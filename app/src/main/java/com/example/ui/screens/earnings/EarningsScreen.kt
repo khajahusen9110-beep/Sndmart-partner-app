@@ -34,7 +34,7 @@ import com.example.util.parseIsoMillis
 
 @Composable
 fun EarningsScreen(
-    onPayCash: () -> Unit = {},
+    onPayCash: (Double) -> Unit = {},
     viewModel: MainViewModel
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -339,9 +339,9 @@ fun EarningsScreen(
                             CashSettlementPanel(
                                 status = settlement,
                                 isLoading = isActionLoading,
-                                onPayOnline = { showRemittanceDialog = false; onPayCash() },
-                                onSubmit = { utr, done ->
-                                    viewModel.submitCashSettlement(utr) { ok ->
+                                onPayOnline = { amount -> showRemittanceDialog = false; onPayCash(amount) },
+                                onSubmit = { utr, amount, done ->
+                                    viewModel.submitCashSettlement(utr, amount) { ok ->
                                         done(ok)
                                         if (ok) showRemittanceDialog = false
                                     }

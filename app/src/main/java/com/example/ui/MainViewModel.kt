@@ -373,12 +373,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var pendingCashPaymentId: String? = null
 
-    /** Starts the online UPI payment of the whole cash in hand; [open] shows Razorpay Checkout. */
-    fun payCashOnline(open: (CashPayOrder, String?) -> Unit) {
+    /** Starts the online UPI payment of the cash in hand, or of [amount] (a custom part of it); [open] shows Razorpay Checkout. */
+    fun payCashOnline(amount: Double? = null, open: (CashPayOrder, String?) -> Unit) {
         if (_isActionLoading.value) return
         viewModelScope.launch {
             _isActionLoading.value = true
-            val res = repository.createCashPayment()
+            val res = repository.createCashPayment(amount)
             _isActionLoading.value = false
             res.onSuccess {
                 pendingCashPaymentId = it.paymentId
@@ -402,17 +402,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isActionLoading.value = false
             res.onSuccess {
                 when (it) {
-                    "paid", "already_paid" -> { pendingCashPaymentId = null; showMessage("Payment received. Your account is open.") }
+                    "paid", "already_paid" -> { pendingCashPaymentId = null; showMessage("Payment received.") }
                     else -> if (!failed) showMessage("Payment is being confirmed. The app opens automatically in a minute.")
                 }
             }.onFailure { showMessage(it.message ?: "Payment could not be confirmed yet. It will be checked again automatically.") }
         }
     }
 
-    fun submitCashSettlement(utr: String, onDone: (Boolean) -> Unit = {}) {
+    fun submitCashSettlement(utr: String, amount: Double? = null, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             _isActionLoading.value = true
-            val res = repository.submitCashSettlement(utr)
+            val res = repository.submitCashSettlement(utr, amount)
             _isActionLoading.value = false
             res.onSuccess {
                 showMessage("Settlement submitted. The app opens once your city admin verifies it.")

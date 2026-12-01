@@ -1763,17 +1763,24 @@ class SupabaseRepository(
         _cashStatus.value
     }
 
-    /** Submits the UPI transaction ID for the whole cash in hand (server decides the amount). */
-    suspend fun submitCashSettlement(utr: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    /**
+     * Submits the UPI transaction ID of a payment. [amount] null = the whole cash in hand (server decides); otherwise a custom
+     * amount the server checks (smallest Rs 100, at most the cash held).
+     */
+    suspend fun submitCashSettlement(utr: String, amount: Double? = null): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val cleaned = utr.filterNot { it.isWhitespace() }.uppercase()
             if (cleaned.length < 6) {
                 return@withContext Result.failure(Exception("Enter the UPI transaction ID (UTR) shown in your payment app"))
             }
-            val response = apiService.rpcSubmitCashSettlement(
+            val response = if (amount == null) apiService.rpcSubmitCashSettlement(
                 apiKey = prefs.customSupabaseKey,
                 bearerToken = bearer(),
                 params = mapOf("p_utr" to cleaned)
+            ) else apiService.rpcSubmitCashSettlementAmount(
+                apiKey = prefs.customSupabaseKey,
+                bearerToken = bearer(),
+                params = mapOf("p_utr" to cleaned, "p_amount" to com.example.util.roundRupees(amount).toString())
             )
             if (!response.isSuccessful) {
                 return@withContext Result.failure(Exception(errorMessage(response, "Could not submit settlement")))
@@ -1791,12 +1798,14 @@ class SupabaseRepository(
         }
     }
 
-    /** Starts the online payment of the whole cash in hand; the amount comes from the server. */
-    suspend fun createCashPayment(): Result<CashPayOrder> = withContext(Dispatchers.IO) {
+    /** Starts the online payment of the cash in hand, or of [amount] (a custom part of it); the server checks the amount. */
+    suspend fun createCashPayment(amount: Double? = null): Result<CashPayOrder> = withContext(Dispatchers.IO) {
         try {
             ensureValidSession()
+            val params = mutableMapOf("action" to "create")
+            if (amount != null) params["amount"] = com.example.util.roundRupees(amount).toString()
             val response = apiService.partnerCashPayment(
-                apiKey = prefs.customSupabaseKey, bearerToken = bearer(), params = mapOf("action" to "create")
+                apiKey = prefs.customSupabaseKey, bearerToken = bearer(), params = params
             )
             val body = response.body()
             if (response.isSuccessful && body?.razorpayOrderId != null && !body.keyId.isNullOrBlank()) Result.success(body)

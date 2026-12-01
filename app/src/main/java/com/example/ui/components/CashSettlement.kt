@@ -25,6 +25,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.util.amountToReopen
+import com.example.util.cashPaymentError
+import com.example.util.minCashPayment
 import androidx.compose.ui.unit.dp
 import com.example.data.model.CashStatus
 import com.example.ui.theme.EmeraldPrimary
@@ -72,8 +76,8 @@ fun CashSettlementScreen(
     status: CashStatus,
     isLoading: Boolean,
     onRefresh: () -> Unit,
-    onSubmit: (String, (Boolean) -> Unit) -> Unit,
-    onPayOnline: () -> Unit,
+    onSubmit: (String, Double, (Boolean) -> Unit) -> Unit,
+    onPayOnline: (Double) -> Unit,
     onSignOut: () -> Unit
 ) {
     // Picks up the admin's verification without the partner doing anything.
@@ -109,7 +113,7 @@ fun CashSettlementScreen(
             Text(
                 "You are holding ₹${rupees(status.cashInHand)} of cash-on-delivery money" +
                     (status.cashLimit?.let { ", the limit for your city is ₹${rupees(it)}" } ?: "") +
-                    ". Pay it to Sndmart by UPI. The app opens again by itself once the payment is confirmed.",
+                    ". Pay it to Sndmart by UPI. You can pay any amount from ₹100: the app opens again by itself once your cash is below the limit.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(20.dp))
@@ -128,12 +132,17 @@ fun CashSettlementScreen(
 fun CashSettlementPanel(
     status: CashStatus,
     isLoading: Boolean,
-    onSubmit: (String, (Boolean) -> Unit) -> Unit,
-    onPayOnline: () -> Unit
+    onSubmit: (String, Double, (Boolean) -> Unit) -> Unit,
+    onPayOnline: (Double) -> Unit
 ) {
     val context = LocalContext.current
     val last = status.lastSettlement
     val upiId = status.settlementUpiId
+    // The partner may pay ANY part of the cash he holds (smallest ₹100), not only all of it.
+    var amountText by rememberSaveable(status.cashInHand) { mutableStateOf(rupees(status.cashInHand)) }
+    val entered = amountText.trim().toDoubleOrNull()
+    val amountError = cashPaymentError(entered, status.cashInHand)
+    val amount = if (amountError == null) entered ?: 0.0 else 0.0
 
     when {
         status.awaitingVerification -> InfoCard(
@@ -146,14 +155,13 @@ fun CashSettlementPanel(
 
         upiId == null -> Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Amount to pay", style = MaterialTheme.typography.labelMedium)
-                Text("₹${rupees(status.cashInHand)}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                AmountPicker(status = status, text = amountText, onText = { amountText = it }, error = amountError)
                 Button(
-                    onClick = onPayOnline,
-                    enabled = !isLoading && status.cashInHand > 0.0,
+                    onClick = { onPayOnline(amount) },
+                    enabled = !isLoading && amount > 0.0,
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier.fillMaxWidth().testTag("pay_online")
-                ) { Text("Pay ₹${rupees(status.cashInHand)} now (PhonePe / GPay / Paytm)", fontWeight = FontWeight.Bold) }
+                ) { Text("Pay ₹${rupees(amount)} now (PhonePe / GPay / Paytm)", fontWeight = FontWeight.Bold) }
                 Text(
                     "Instant: the app opens by itself as soon as the payment goes through.",
                     style = MaterialTheme.typography.labelSmall,
@@ -164,7 +172,6 @@ fun CashSettlementPanel(
 
         else -> {
             var utr by rememberSaveable { mutableStateOf("") }
-            val amount = status.cashInHand
             if (last?.status == "rejected") {
                 InfoCard(
                     icon = { Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
@@ -179,15 +186,9 @@ fun CashSettlementPanel(
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Amount to pay", style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        "₹${rupees(amount)}",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.testTag("settlement_amount")
-                    )
+                    AmountPicker(status = status, text = amountText, onText = { amountText = it }, error = amountError)
                     Button(
-                        onClick = onPayOnline,
+                        onClick = { onPayOnline(amount) },
                         enabled = !isLoading && amount > 0.0,
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                         modifier = Modifier
@@ -231,7 +232,7 @@ fun CashSettlementPanel(
                             .testTag("utr_input")
                     )
                     Button(
-                        onClick = { onSubmit(utr) { ok -> if (ok) utr = "" } },
+                        onClick = { onSubmit(utr, amount) { ok -> if (ok) utr = "" } },
                         enabled = !isLoading && utr.length >= 6 && amount > 0.0,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -246,6 +247,40 @@ fun CashSettlementPanel(
                 }
             }
         }
+    }
+}
+
+/** The amount the partner pays: any part of the cash he holds (smallest ₹100), with one-tap "all" and "minimum to reopen the app". */
+@Composable
+private fun AmountPicker(status: CashStatus, text: String, onText: (String) -> Unit, error: String?) {
+    val reopen = amountToReopen(status.cashInHand, status.cashLimit)
+    Text("Amount to pay", style = MaterialTheme.typography.labelMedium)
+    OutlinedTextField(
+        value = text,
+        onValueChange = { input -> onText(input.filter { it.isDigit() || it == '.' }.take(9)) },
+        prefix = { Text("₹") },
+        singleLine = true,
+        isError = error != null,
+        supportingText = { Text(error ?: "Any amount from ₹${rupees(minCashPayment(status.cashInHand))} to ₹${rupees(status.cashInHand)}") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth().testTag("settlement_amount_input")
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { onText(rupees(status.cashInHand)) }, modifier = Modifier.weight(1f).testTag("pay_all")) {
+            Text("All ₹${rupees(status.cashInHand)}", maxLines = 1)
+        }
+        if (reopen != null && reopen < status.cashInHand) {
+            OutlinedButton(onClick = { onText(rupees(reopen)) }, modifier = Modifier.weight(1f).testTag("pay_minimum")) {
+                Text("Minimum ₹${rupees(reopen)}", maxLines = 1)
+            }
+        }
+    }
+    if (reopen != null) {
+        Text(
+            "Pay ₹${rupees(reopen)} or more and the app opens again (your cash will be below the ₹${rupees(status.cashLimit ?: 0.0)} limit).",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.outline
+        )
     }
 }
 
@@ -265,8 +300,8 @@ fun CashLimitBanner(status: CashStatus) {
             Column {
                 Text("Cash limit reached", fontWeight = FontWeight.Bold)
                 Text(
-                    "Finish your current delivery, then settle ₹${rupees(status.cashInHand)} by UPI. " +
-                        "You will not get new orders until then.",
+                    "Finish your current delivery, then pay by UPI: any amount from ₹100, enough to bring your ₹${rupees(status.cashInHand)} " +
+                        "below the limit. You will not get new orders until then.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

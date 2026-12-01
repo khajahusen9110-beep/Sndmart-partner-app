@@ -215,8 +215,8 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
         viewModel.onCashPaymentResult(data?.orderId, data?.paymentId, null, failed = true)
     }
 
-    private fun startCashPayment() {
-        viewModel.payCashOnline { order, phone ->
+    private fun startCashPayment(amount: Double) {
+        viewModel.payCashOnline(amount) { order, phone ->
             com.example.util.CashPaymentCheckout.open(this, order, phone)
                 .onFailure { viewModel.showMessage("Could not open the payment screen") }
         }
@@ -237,7 +237,7 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCash: () -> Unit = {}) {
+fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCash: (Double) -> Unit = {}) {
     val authState by viewModel.authUiState.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
     val selectedAssignment by viewModel.selectedAssignmentForDetail.collectAsState()
@@ -343,7 +343,7 @@ fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCas
                 status = settleStatus,
                 isLoading = isActionLoading,
                 onRefresh = { viewModel.refreshCashStatus() },
-                onSubmit = { utr, done -> viewModel.submitCashSettlement(utr, done) },
+                onSubmit = { utr, amount, done -> viewModel.submitCashSettlement(utr, amount, done) },
                 onPayOnline = onPayCash,
                 onSignOut = { viewModel.signOut() }
             )
