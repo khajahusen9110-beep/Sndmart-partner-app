@@ -105,6 +105,13 @@ fun ActiveDeliveryDetailScreen(
     var showQrDialog by remember { mutableStateOf(false) }
     val isActionLoading by viewModel.isActionLoading.collectAsState()
     val currentLocation by viewModel.currentLocation.collectAsState()
+    // Multi-shop trip: its shops, the ones still to collect, and the cash of the whole trip (one QR / one OTP for all)
+    val allAssignments by viewModel.assignments.collectAsState()
+    val tripShops = com.example.util.tripAssignments(assignment, allAssignments)
+    val isTrip = tripShops.size >= 2
+    val shopsLeft = com.example.util.remainingPickups(assignment, allAssignments, currentLocation.first, currentLocation.second)
+    val tripCash = com.example.util.tripCashTotal(tripShops)
+    var otpSending by remember { mutableStateOf(false) }
 
     var orderItems by remember(assignment.id, assignment.orderId) {
         mutableStateOf(assignment.orderItems)
@@ -525,12 +532,9 @@ try {
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     CustomerLiveLocation(viewModel = viewModel, orderId = assignment.orderId)
-                    val allAssignments by viewModel.assignments.collectAsState()
-                    GroupPickupsCard(
+                    com.example.ui.components.TripProgressCard(
                         current = assignment, all = allAssignments,
-                        partnerLat = currentLocation.first, partnerLng = currentLocation.second,
-                        fetchItems = { oid -> viewModel.fetchOrderItems(oid) },
-                        onOpenPickup = { viewModel.selectAssignmentForDetail(it) }
+                        partnerLat = currentLocation.first, partnerLng = currentLocation.second
                     )
                 }
             }
@@ -717,12 +721,19 @@ try {
             // Collect a COD order online: show a UPI QR. Money goes to the Sndmart account,
             // not the partner's phone, and the order becomes "paid online" (no cash to hand over).
             val alreadyPaid = assignment.paymentStatus.equals("paid", ignoreCase = true)
-            if (isCashOnDelivery(assignment.paymentMode) && !alreadyPaid &&
-                currentStatus !in listOf("delivered", "cancelled", "rejected")
-            ) {
+            val notFinished = currentStatus !in listOf("delivered", "cancelled", "rejected")
+            // A multi-shop trip has ONE QR for the total of all its orders, shown only after every shop is collected.
+            val showQrCard = if (isTrip) {
+                shopsLeft.isEmpty() && com.example.util.isPickedUp(assignment) && tripCash > 0.0 && notFinished
+            } else {
+                isCashOnDelivery(assignment.paymentMode) && !alreadyPaid && notFinished
+            }
+            val qrAmount = if (isTrip) tripCash else assignment.totalAmount
+            if (showQrCard) {
                 // make the QR now, so it is ready (and its picture downloaded) when the partner taps the button
-                LaunchedEffect(assignment.orderId) {
-                    viewModel.prefetchOrderQr(assignment.orderId.ifBlank { assignment.orders?.id.orEmpty() })
+                LaunchedEffect(assignment.orderId, isTrip) {
+                    val oid = assignment.orderId.ifBlank { assignment.orders?.id.orEmpty() }
+                    if (isTrip) viewModel.prefetchGroupQr(oid) else viewModel.prefetchOrderQr(oid)
                 }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -734,7 +745,7 @@ try {
                             Icon(Icons.Default.QrCode2, contentDescription = null, tint = TealSecondary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Customer online pay karega?",
+                                text = if (isTrip) "Customer online pay karega? (sab ${tripShops.size} orders, ek hi QR)" else "Customer online pay karega?",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -757,7 +768,7 @@ try {
                             Icon(Icons.Default.QrCode2, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                "Show UPI QR • ₹${assignment.totalAmount.let { if (it % 1.0 == 0.0) it.toLong().toString() else "%.2f".format(it) }}",
+                                "Show UPI QR • ₹${qrAmount.let { if (it % 1.0 == 0.0) it.toLong().toString() else "%.2f".format(it) }}",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -961,6 +972,38 @@ try {
                 }
 
                 "picked_up" -> {
+                  if (shopsLeft.isNotEmpty()) {
+                    // Other shops of this trip are still to collect: go to the next one first (one shop at a time).
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("pickup_next_shop_card"),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = AmberContainer.copy(alpha = 0.25f))
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Text(
+                                text = "This shop is collected ✓",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "${shopsLeft.size} more shop(s) to collect before you go to the customer. Next: ${shopsLeft.first().storeName}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Button(
+                                onClick = { com.example.util.AppFeedback.tap(); viewModel.selectAssignmentForDetail(shopsLeft.first()) },
+                                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("go_to_next_shop_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                            ) {
+                                Icon(Icons.Default.Storefront, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("GO TO NEXT SHOP: ${shopsLeft.first().storeName}", fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                  } else {
                     // Step: Start navigation towards customer
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -999,6 +1042,7 @@ try {
                             }
                         }
                     }
+                  }
                 }
 
                 "out_for_delivery" -> {
@@ -1063,6 +1107,32 @@ try {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // The customer can see the code in their app. This sends the SAME code once to their WhatsApp.
+                            OutlinedButton(
+                                onClick = {
+                                    if (!otpSending) {
+                                        com.example.util.AppFeedback.tap()
+                                        otpSending = true
+                                        viewModel.sendDeliveryOtp(assignment.id) { otpSending = false }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("send_otp_whatsapp_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                enabled = !otpSending
+                            ) {
+                                if (otpSending) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = EmeraldPrimary, strokeWidth = 2.dp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Sending OTP...", fontWeight = FontWeight.Bold)
+                                } else {
+                                    Icon(Icons.Default.Send, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Send OTP to customer's WhatsApp", fontWeight = FontWeight.Bold)
+                                }
+                            }
 
                             Spacer(modifier = Modifier.height(16.dp))
 
@@ -1229,6 +1299,7 @@ try {
                                         viewModel.showMessage("Please enter valid 4-digit OTP from customer")
                                         return@Button
                                     }
+                                    val owesCash = if (isTrip) tripCash > 0.0 else isCashOnDelivery(assignment.paymentMode)
                                     viewModel.completeDelivery(
                                         assignmentId = assignment.id,
                                         otp = deliveryOtp,
@@ -1236,7 +1307,7 @@ try {
                                     ) { success ->
                                         if (success) com.example.util.AppFeedback.confirm() else com.example.util.AppFeedback.error()
                                         if (success) {
-                                            if (isCashOnDelivery(assignment.paymentMode)) {
+                                            if (owesCash) {
                                                 showCodCashDialog = true
                                             } else {
                                                 onBack()
@@ -1295,10 +1366,10 @@ try {
                 onBack()
             },
             icon = { Icon(Icons.Default.Payments, contentDescription = null, tint = AmberAccent, modifier = Modifier.size(36.dp)) },
-            title = { Text("Collect Cash: ₹${assignment.totalAmount.toInt()}") },
+            title = { Text("Collect Cash: ₹${(if (isTrip) tripCash else assignment.totalAmount).toInt()}") },
             text = {
                 Column {
-                    Text("Please make sure you have collected ₹${assignment.totalAmount.toInt()} in cash from ${assignment.customerName}.")
+                    Text("Please make sure you have collected ₹${(if (isTrip) tripCash else assignment.totalAmount).toInt()} in cash from ${assignment.customerName}${if (isTrip) " for all ${tripShops.size} orders" else ""}.")
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         "It has been added to your Cash Ledger automatically. Hand it over at the Sndmart hub and request a remittance from Earnings.",
@@ -1325,6 +1396,8 @@ try {
         CollectByQrDialog(
             assignment = assignment,
             viewModel = viewModel,
+            group = isTrip,
+            groupTotal = tripCash,
             onDismiss = { showQrDialog = false }
         )
     }
@@ -1467,17 +1540,23 @@ try {
 private fun CollectByQrDialog(
     assignment: DeliveryAssignment,
     viewModel: MainViewModel,
+    group: Boolean = false,
+    groupTotal: Double = 0.0,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val orderId = assignment.orderId.ifBlank { assignment.orders?.id.orEmpty() }
     // Exact amount (the QR charges paise too): 128.75 shows as 128.75, 130.0 as 130.
-    val amount = assignment.totalAmount.let { if (it % 1.0 == 0.0) it.toLong().toString() else "%.2f".format(it) }
+    fun money(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else "%.2f".format(d)
+    val shownAmount = money(if (group) groupTotal else assignment.totalAmount)
 
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     // already made ahead of time? then there is nothing to wait for
-    var qr by remember { mutableStateOf(viewModel.cachedOrderQr(orderId)) }
+    var qr by remember { mutableStateOf(if (group) viewModel.cachedGroupQr(orderId) else viewModel.cachedOrderQr(orderId)) }
+    // ONE QR for a whole trip: show exactly what the server put in the QR
+    val qrPaise = qr?.amount ?: 0L
+    val amount = if (group && qrPaise > 0L) money(qrPaise / 100.0) else shownAmount
     var paid by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
@@ -1502,7 +1581,7 @@ private fun CollectByQrDialog(
         if (qr != null) { loading = false; return@LaunchedEffect }
         loading = true
         error = null
-        viewModel.createOrderQr(orderId)
+        (if (group) viewModel.createGroupQr(orderId) else viewModel.createOrderQr(orderId))
             .onSuccess {
                 qr = it
                 if (it.isPaid) paid = true
@@ -1516,7 +1595,7 @@ private fun CollectByQrDialog(
         if (qr?.qrId == null || paid) return@LaunchedEffect
         while (!paid) {
             delay(4000)
-            val ok = viewModel.checkOrderQrPaid(orderId).getOrDefault(false)
+            val ok = (if (group) viewModel.checkGroupQrPaid(orderId) else viewModel.checkOrderQrPaid(orderId)).getOrDefault(false)
             if (ok) {
                 paid = true
                 break
@@ -1635,7 +1714,7 @@ private fun CollectByQrDialog(
                         if (!checking) {
                             checking = true
                             scope.launch {
-                                val ok = viewModel.checkOrderQrPaid(orderId).getOrDefault(false)
+                                val ok = (if (group) viewModel.checkGroupQrPaid(orderId) else viewModel.checkOrderQrPaid(orderId)).getOrDefault(false)
                                 if (ok) paid = true
                                 checking = false
                             }

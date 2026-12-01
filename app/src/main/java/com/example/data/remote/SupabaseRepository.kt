@@ -1878,6 +1878,66 @@ class SupabaseRepository(
         }
     }
 
+    /** ONE QR for the whole multi-shop trip [orderId] belongs to (server adds up every unpaid order of the trip). */
+    suspend fun createGroupQr(orderId: String): Result<OrderQrResponse> = withContext(Dispatchers.IO) {
+        try {
+            ensureValidSession()
+            val response = apiService.partnerGroupQr(
+                apiKey = prefs.customSupabaseKey,
+                bearerToken = bearer(),
+                params = mapOf("order_id" to orderId, "action" to "create", "group" to true)
+            )
+            val body = response.body()
+            if (response.isSuccessful && body?.imageUrl != null) Result.success(body)
+            else Result.failure(Exception(errorMessage(response, "Could not create the payment QR")))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Whether the trip's ONE QR has been paid (the server then marks every order of the trip paid online). */
+    suspend fun checkGroupQrPaid(orderId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            ensureValidSession()
+            val response = apiService.partnerGroupQr(
+                apiKey = prefs.customSupabaseKey,
+                bearerToken = bearer(),
+                params = mapOf("order_id" to orderId, "action" to "check", "group" to true)
+            )
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                if (body.isPaid) coroutineScope.launch { fetchAssignments() }
+                Result.success(body.isPaid)
+            } else {
+                Result.failure(Exception(errorMessage(response, "Could not check payment")))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** "Send OTP": the delivery code of [assignmentId] goes to the customer's WhatsApp. */
+    suspend fun sendDeliveryOtp(assignmentId: String): Result<OtpSendResult> = withContext(Dispatchers.IO) {
+        try {
+            ensureValidSession()
+            val response = apiService.rpcSendDeliveryOtp(
+                apiKey = prefs.customSupabaseKey,
+                bearerToken = bearer(),
+                params = mapOf("p_assignment_id" to assignmentId)
+            )
+            if (!response.isSuccessful) return@withContext Result.failure(Exception(errorMessage(response, "Could not send the OTP")))
+            val json = org.json.JSONObject(response.body()?.string().orEmpty().ifBlank { "{}" })
+            Result.success(OtpSendResult(
+                ok = json.optBoolean("ok", false),
+                channel = json.optString("channel").takeIf { it.isNotBlank() },
+                reason = json.optString("reason").takeIf { it.isNotBlank() },
+                seconds = json.optInt("seconds", 0)
+            ))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun fetchCities(forceRefresh: Boolean = false): List<City> = withContext(Dispatchers.IO) {
         if (!forceRefresh && !cachedCities.isNullOrEmpty()) {
             return@withContext cachedCities!!

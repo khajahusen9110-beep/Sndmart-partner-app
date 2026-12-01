@@ -526,6 +526,25 @@ interface SupabaseApiService {
         @Body params: Map<String, String>
     ): Response<OrderQrResponse>
 
+    /**
+     * ONE door-step UPI QR for a whole multi-shop trip: same function, body {"order_id": any order of the trip, "action": "create"|"check", "group": true}.
+     * (A separate method because "group" is a real JSON boolean.)
+     */
+    @POST("functions/v1/partner-order-qr")
+    suspend fun partnerGroupQr(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") bearerToken: String,
+        @Body params: Map<String, @JvmSuppressWildcards Any>
+    ): Response<OrderQrResponse>
+
+    /** Sends the delivery code of this delivery to the customer's WhatsApp (the code stays in the customer's app too). */
+    @POST("rest/v1/rpc/delivery_partner_send_delivery_otp")
+    suspend fun rpcSendDeliveryOtp(
+        @Header("apikey") apiKey: String,
+        @Header("Authorization") bearerToken: String,
+        @Body params: Map<String, String>
+    ): Response<ResponseBody>
+
     // Storage Upload
     @POST("storage/v1/object/{bucket}/{folder}/{fileName}")
     suspend fun uploadStorageObject(

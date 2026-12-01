@@ -39,3 +39,28 @@ fun planPickupRoute(startLat: Double, startLng: Double, pickups: List<DeliveryAs
 
 /** Whether the rider already has this shop's order in hand. */
 fun isPickedUp(a: DeliveryAssignment) = a.status in setOf("picked_up", "out_for_delivery", "arrived_drop", "delivered")
+
+
+/** The live shops of the trip [current] belongs to (including [current]); just [current] for a single order. */
+fun tripAssignments(current: DeliveryAssignment, all: List<DeliveryAssignment>): List<DeliveryAssignment> {
+    val gid = current.orders?.groupId ?: return listOf(current)
+    val mine = all.filter { it.orders?.groupId == gid && it.status !in setOf("cancelled", "rejected") }
+    return if (mine.any { it.id == current.id }) mine else mine + current
+}
+
+/**
+ * The OTHER shops of the trip that the rider still has to collect, the nearest first (from [startLat]/[startLng]).
+ * Empty for a single order and once every shop is collected.
+ */
+fun remainingPickups(current: DeliveryAssignment, all: List<DeliveryAssignment>, startLat: Double, startLng: Double): List<DeliveryAssignment> {
+    val left = tripAssignments(current, all).filter { it.id != current.id && !isPickedUp(it) }
+    return planPickupRoute(startLat, startLng, left).map { it.assignment }
+}
+
+/**
+ * Cash the rider must collect in all for a trip (one order works too): only unpaid cash-on-delivery orders count, and an order
+ * whose advance is already paid owes only the rest. This is the amount of the ONE QR shown for the whole trip.
+ */
+fun tripCashTotal(trip: List<DeliveryAssignment>): Double =
+    trip.filter { (it.orders?.paymentMethod ?: it.paymentMode).lowercase() in setOf("cash", "cod") && !it.paymentStatus.equals("paid", ignoreCase = true) && it.orders?.paymentStatus?.equals("paid", ignoreCase = true) != true }
+        .sumOf { o -> (if (o.orders?.advanceState == "paid") o.orders.codAmount else null) ?: o.orders?.totalAmount ?: o.totalAmount }

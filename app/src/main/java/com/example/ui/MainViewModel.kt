@@ -1041,6 +1041,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun checkOrderQrPaid(orderId: String): Result<Boolean> =
         repository.checkOrderQrPaid(orderId)
 
+    // ONE QR for a whole multi-shop trip (made ahead of time like the single one; a QR lives 30 minutes, so an old one is not reused).
+    private val groupQrCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, OrderQrResponse>>()
+
+    fun cachedGroupQr(orderId: String): OrderQrResponse? =
+        groupQrCache[orderId]?.takeIf { System.currentTimeMillis() - it.first < 20 * 60_000L && !it.second.isPaid }?.second
+
+    suspend fun createGroupQr(orderId: String): Result<OrderQrResponse> {
+        cachedGroupQr(orderId)?.let { return Result.success(it) }
+        return repository.createGroupQr(orderId).onSuccess { groupQrCache[orderId] = System.currentTimeMillis() to it }
+    }
+
+    fun prefetchGroupQr(orderId: String) {
+        if (orderId.isBlank() || cachedGroupQr(orderId) != null) return
+        viewModelScope.launch {
+            createGroupQr(orderId).onSuccess { qr ->
+                qr.imageUrl?.let { url ->
+                    val ctx = getApplication<Application>()
+                    coil.Coil.imageLoader(ctx).enqueue(coil.request.ImageRequest.Builder(ctx).data(url).build())
+                }
+            }
+        }
+    }
+
+    suspend fun checkGroupQrPaid(orderId: String): Result<Boolean> = repository.checkGroupQrPaid(orderId)
+
+    /** "Send OTP": the same delivery code goes once to the customer's WhatsApp; [onDone] runs when the answer is in. */
+    fun sendDeliveryOtp(assignmentId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val res = repository.sendDeliveryOtp(assignmentId)
+            res.onSuccess { r ->
+                showMessage(
+                    when {
+                        r.ok -> "OTP customer ke WhatsApp par bhej diya ✓ (customer ke app me bhi dikhta hai)"
+                        r.reason == "template_pending" -> "WhatsApp OTP abhi chalu nahi hai. Customer ke app me OTP dikhta hai, unse maang lein."
+                        r.reason == "no_whatsapp_number" -> "Customer ka WhatsApp number nahi mila. App wala OTP maang lein."
+                        r.reason == "wait" -> "${r.seconds.coerceAtLeast(1)} second baad dobara bhejein."
+                        r.reason == "limit" -> "OTP kai baar bheja ja chuka hai. Customer ke app me dekhne ko kahein."
+                        r.reason == "not_ready" -> "Pehle pickup poora karein."
+                        else -> "OTP nahi bhej paye. Customer ke app wala OTP maang lein."
+                    }
+                )
+            }.onFailure { showMessage(it.message ?: "OTP nahi bhej paye. Dobara try karein.") }
+            onDone()
+        }
+    }
+
     suspend fun uploadPickupPhoto(
         assignmentId: String,
         imageBytes: ByteArray
@@ -1140,7 +1186,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isActionLoading.value = false
             res.onSuccess {
                 _selectedAssignmentForDetail.update { it?.copy(status = "picked_up", pickupPhotoUrl = photoUrl) }
-                showMessage("Order marked as Picked Up!")
+                // Multi-shop trip: open the NEXT shop's own pickup page straight away (one shop at a time, nothing combined).
+                val cur = assignments.value.find { it.id == assignmentId } ?: _selectedAssignmentForDetail.value
+                val loc = currentLocation.value
+                val next = cur?.let { com.example.util.remainingPickups(it, assignments.value, loc.first, loc.second).firstOrNull() }
+                if (next != null) {
+                    _selectedAssignmentForDetail.value = next
+                    showMessage("Pickup done ✓. Next shop: ${next.storeName}")
+                } else {
+                    showMessage("Order marked as Picked Up!")
+                }
             }.onFailure { err ->
                 Log.e("MainViewModel", "Confirm pickup error: ${err.message}", err)
                 showMessage(err.message ?: "Failed to mark picked up")

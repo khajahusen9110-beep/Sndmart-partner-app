@@ -348,10 +348,15 @@ data class OrderQrResponse(
     @Json(name = "order_number") val orderNumber: String? = null,
     @Json(name = "payment_status") val paymentStatus: String? = null,
     val changed: Boolean = false,
+    /** For the ONE QR of a multi-shop trip: how many orders it covers */
+    @Json(name = "group_orders") val groupOrders: Int = 0,
     val error: String? = null
 ) {
     val isPaid: Boolean get() = paymentStatus.equals("paid", ignoreCase = true)
 }
+
+/** Answer of "Send OTP to the customer's WhatsApp" (delivery_partner_send_delivery_otp). */
+data class OtpSendResult(val ok: Boolean, val channel: String? = null, val reason: String? = null, val seconds: Int = 0)
 
 @JsonClass(generateAdapter = true)
 data class DeliveryPartnerBankDetails(
