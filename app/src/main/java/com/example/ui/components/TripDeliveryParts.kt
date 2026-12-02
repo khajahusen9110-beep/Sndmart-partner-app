@@ -47,7 +47,8 @@ fun NextShopCard(shopsLeft: List<DeliveryAssignment>, onGo: (DeliveryAssignment)
             Spacer(modifier = Modifier.height(14.dp))
             Button(
                 onClick = { onGo(shopsLeft.first()) },
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("go_to_next_shop_button"),
+                // a long shop name may need two lines: the button grows instead of cutting the text
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("go_to_next_shop_button"),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
             ) {
