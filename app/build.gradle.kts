@@ -34,8 +34,8 @@ android {
     // Bump versionCode for every Play upload (or pass VERSION_CODE from CI); Play rejects a
     // code it has already seen. VERSION_NAME is what the force-update check compares against
     // app_versions. 1.1.0 = RPC-only release; every partner must be on it before Phase 2.
-    versionCode = System.getenv("VERSION_CODE")?.takeIf { it.isNotBlank() }?.toInt() ?: 12
-    versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.3.4"
+    versionCode = System.getenv("VERSION_CODE")?.takeIf { it.isNotBlank() }?.toInt() ?: 13
+    versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.3.5"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     // The manifest needs this placeholder in every variant (including unit-test manifests);
