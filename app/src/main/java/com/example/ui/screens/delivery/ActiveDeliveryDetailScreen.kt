@@ -98,8 +98,6 @@ fun ActiveDeliveryDetailScreen(
         ?: assignment.deliveredPhotoUrl.orEmpty()
     val isDropPhotoSuccess = dropUploadState is UploadState.Success || currentDropPhotoPath.isNotBlank()
 
-    var showPickupPhotoOptionsDialog by remember { mutableStateOf(false) }
-    var showDropPhotoOptionsDialog by remember { mutableStateOf(false) }
 
     var showCodCashDialog by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
@@ -137,17 +135,6 @@ fun ActiveDeliveryDetailScreen(
         }
     }
 
-    fun retryPickupPhotoUpload() {
-        val bytes = lastPickupPhotoBytes
-        if (bytes != null && bytes.isNotEmpty()) {
-            coroutineScope.launch {
-                viewModel.uploadPickupPhoto(assignment.id, bytes)
-            }
-        } else {
-            showPickupPhotoOptionsDialog = true
-        }
-    }
-
     // Safe pickup camera & photo picker launchers
     // Full-resolution capture into a FileProvider file (TakePicturePreview only returns a
     // thumbnail, too small to serve as delivery proof). Saveable: survives the camera app
@@ -160,7 +147,7 @@ fun ActiveDeliveryDetailScreen(
         if (saved && uri != null) {
             coroutineScope.launch {
 try {
-                val compressed = withContext(Dispatchers.Default) { ImageUtils.compressAndResizeUri(context, uri) }
+                val compressed = withContext(Dispatchers.Default) { ImageUtils.fastProofFromUri(context, uri) ?: ImageUtils.compressAndResizeUri(context, uri) }
                 if (compressed != null && compressed.isNotEmpty()) {
                     startPickupPhotoUpload(compressed)
                 } else {
@@ -188,33 +175,13 @@ try {
                 launchPickupCamera()
             } catch (e: ActivityNotFoundException) {
                 Log.e("ActiveDeliveryDetail", "No camera app found: ${e.message}", e)
-                viewModel.showMessage("No camera app found on device. Please select from gallery.")
+                viewModel.showMessage("No camera app found on this phone.")
             } catch (e: Exception) {
                 Log.e("ActiveDeliveryDetail", "Failed to open camera: ${e.message}", e)
                 viewModel.showMessage("Couldn't open camera, please try again")
             }
         } else {
             viewModel.showMessage("Camera permission is required to photograph the order bag")
-        }
-    }
-
-    val pickupGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            coroutineScope.launch {
-try {
-                val compressed = withContext(Dispatchers.Default) { ImageUtils.compressAndResizeUri(context, uri) }
-                if (compressed != null && compressed.isNotEmpty()) {
-                    startPickupPhotoUpload(compressed)
-                } else {
-                    viewModel.showMessage("Unable to read selected photo")
-                }
-            } catch (e: Exception) {
-                Log.e("ActiveDeliveryDetail", "Error reading image URI: ${e.message}", e)
-                viewModel.showMessage("Failed to load photo: ${e.message}")
-            }
-}
         }
     }
 
@@ -232,20 +199,27 @@ try {
             }
         } catch (e: ActivityNotFoundException) {
             Log.e("ActiveDeliveryDetail", "No camera app found: ${e.message}", e)
-            viewModel.showMessage("No camera app available. Please choose from gallery.")
+            viewModel.showMessage("No camera app found on this phone.")
         } catch (e: Exception) {
             Log.e("ActiveDeliveryDetail", "Camera launch error: ${e.message}", e)
             viewModel.showMessage("Couldn't open camera, please try again")
         }
     }
 
-    fun uploadDemoPickupPhoto() {
-        try {
-            val rawBytes = createFallbackProofBytes("PICKUP_BAG_VERIFICATION", assignment.orderNumber)
-            val compressed = ImageUtils.compressAndResizeBytes(rawBytes)
-            startPickupPhotoUpload(compressed)
-        } catch (e: Exception) {
-            viewModel.showMessage("Failed to create demo photo: ${e.message}")
+    /** The photo button: the camera opens at once (no menu, no gallery) and the upload connection is warmed up meanwhile. */
+    fun openPickupCamera() {
+        viewModel.prewarmProofUpload()
+        launchPickupCameraSafely()
+    }
+
+    fun retryPickupPhotoUpload() {
+        val bytes = lastPickupPhotoBytes
+        if (bytes != null && bytes.isNotEmpty()) {
+            coroutineScope.launch {
+                viewModel.uploadPickupPhoto(assignment.id, bytes)
+            }
+        } else {
+            openPickupCamera()
         }
     }
 
@@ -253,17 +227,6 @@ try {
         lastDropPhotoBytes = bytes
         coroutineScope.launch {
             viewModel.uploadDeliveredPhoto(assignment.id, bytes)
-        }
-    }
-
-    fun retryDropPhotoUpload() {
-        val bytes = lastDropPhotoBytes
-        if (bytes != null && bytes.isNotEmpty()) {
-            coroutineScope.launch {
-                viewModel.uploadDeliveredPhoto(assignment.id, bytes)
-            }
-        } else {
-            showDropPhotoOptionsDialog = true
         }
     }
 
@@ -279,7 +242,7 @@ try {
         if (saved && uri != null) {
             coroutineScope.launch {
 try {
-                val compressed = withContext(Dispatchers.Default) { ImageUtils.compressAndResizeUri(context, uri) }
+                val compressed = withContext(Dispatchers.Default) { ImageUtils.fastProofFromUri(context, uri) ?: ImageUtils.compressAndResizeUri(context, uri) }
                 if (compressed != null && compressed.isNotEmpty()) {
                     startDropPhotoUpload(compressed)
                 } else {
@@ -306,29 +269,12 @@ try {
             try {
                 launchDropCamera()
             } catch (e: ActivityNotFoundException) {
-                viewModel.showMessage("No camera app found on device. Please select from gallery.")
+                viewModel.showMessage("No camera app found on this phone.")
             } catch (e: Exception) {
                 viewModel.showMessage("Couldn't open camera, please try again")
             }
         } else {
             viewModel.showMessage("Camera permission is required to photograph doorstep delivery")
-        }
-    }
-
-    val dropGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            coroutineScope.launch {
-try {
-                val compressed = withContext(Dispatchers.Default) { ImageUtils.compressAndResizeUri(context, uri) }
-                if (compressed != null && compressed.isNotEmpty()) {
-                    startDropPhotoUpload(compressed)
-                }
-            } catch (e: Exception) {
-                viewModel.showMessage("Failed to load photo: ${e.message}")
-            }
-}
         }
     }
 
@@ -345,21 +291,28 @@ try {
                 dropCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             }
         } catch (e: ActivityNotFoundException) {
-            viewModel.showMessage("No camera app available. Please choose from gallery.")
+            viewModel.showMessage("No camera app found on this phone.")
         } catch (e: Exception) {
             viewModel.showMessage("Couldn't open camera, please try again")
         }
     }
 
-    fun uploadDemoDropPhoto() {
-        try {
-            val rawBytes = createFallbackProofBytes("DOORSTEP_DROP_PROOF", assignment.orderNumber)
-            val compressed = ImageUtils.compressAndResizeBytes(rawBytes)
-            startDropPhotoUpload(compressed)
-        } catch (e: Exception) {
-            viewModel.showMessage("Failed to create demo photo: ${e.message}")
+    fun openDropCamera() {
+        viewModel.prewarmProofUpload()
+        launchDropCameraSafely()
+    }
+
+    fun retryDropPhotoUpload() {
+        val bytes = lastDropPhotoBytes
+        if (bytes != null && bytes.isNotEmpty()) {
+            coroutineScope.launch {
+                viewModel.uploadDeliveredPhoto(assignment.id, bytes)
+            }
+        } else {
+            openDropCamera()
         }
     }
+
 
     val currentStatus = assignment.status
 
@@ -770,7 +723,7 @@ try {
                             OutlinedButton(
                                 onClick = {
                                     if (!isUploadingPickupPhoto) {
-                                        showPickupPhotoOptionsDialog = true
+                                        openPickupCamera()
                                     }
                                 },
                                 modifier = Modifier
@@ -871,7 +824,7 @@ try {
                                             horizontalArrangement = Arrangement.End
                                         ) {
                                             OutlinedButton(
-                                                onClick = { showPickupPhotoOptionsDialog = true },
+                                                onClick = { openPickupCamera() },
                                                 modifier = Modifier.height(36.dp),
                                                 shape = RoundedCornerShape(8.dp),
                                                 contentPadding = PaddingValues(horizontal = 10.dp)
@@ -1079,7 +1032,7 @@ try {
                             OutlinedButton(
                                 onClick = {
                                     if (!isUploadingDropPhoto) {
-                                        showDropPhotoOptionsDialog = true
+                                        openDropCamera()
                                     }
                                 },
                                 modifier = Modifier
@@ -1180,7 +1133,7 @@ try {
                                             horizontalArrangement = Arrangement.End
                                         ) {
                                             OutlinedButton(
-                                                onClick = { showDropPhotoOptionsDialog = true },
+                                                onClick = { openDropCamera() },
                                                 modifier = Modifier.height(36.dp),
                                                 shape = RoundedCornerShape(8.dp),
                                                 contentPadding = PaddingValues(horizontal = 10.dp)
@@ -1326,133 +1279,6 @@ try {
         )
     }
 
-    if (showPickupPhotoOptionsDialog) {
-        AlertDialog(
-            onDismissRequest = { showPickupPhotoOptionsDialog = false },
-            icon = { Icon(Icons.Default.CameraAlt, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(32.dp)) },
-            title = { Text("Take / Upload Bag Photo") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Photograph the packed bag to verify items before starting pickup.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = {
-                            showPickupPhotoOptionsDialog = false
-                            launchPickupCameraSafely()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.CameraAlt, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Open Camera")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showPickupPhotoOptionsDialog = false
-                            try {
-                                pickupGalleryLauncher.launch("image/*")
-                            } catch (e: Exception) {
-                                Log.e("ActiveDeliveryDetail", "Gallery launch error: ${e.message}", e)
-                                viewModel.showMessage("Couldn't open gallery")
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Choose from Gallery")
-                    }
-                    if (BuildConfig.DEBUG) TextButton(
-                        onClick = {
-                            showPickupPhotoOptionsDialog = false
-                            uploadDemoPickupPhoto()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.BugReport, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Use Test Bag Photo (Emulator/Test)")
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showPickupPhotoOptionsDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    if (showDropPhotoOptionsDialog) {
-        AlertDialog(
-            onDismissRequest = { showDropPhotoOptionsDialog = false },
-            icon = { Icon(Icons.Default.CameraAlt, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(32.dp)) },
-            title = { Text("Take Doorstep Photo") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Photograph the delivered package at the customer doorstep.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = {
-                            showDropPhotoOptionsDialog = false
-                            launchDropCameraSafely()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.CameraAlt, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Open Camera")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showDropPhotoOptionsDialog = false
-                            try {
-                                dropGalleryLauncher.launch("image/*")
-                            } catch (e: Exception) {
-                                Log.e("ActiveDeliveryDetail", "Gallery launch error: ${e.message}", e)
-                                viewModel.showMessage("Couldn't open gallery")
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Choose from Gallery")
-                    }
-                    if (BuildConfig.DEBUG) TextButton(
-                        onClick = {
-                            showDropPhotoOptionsDialog = false
-                            uploadDemoDropPhoto()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.BugReport, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Use Test Doorstep Photo (Emulator/Test)")
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showDropPhotoOptionsDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
 }
 
 /**
@@ -1655,32 +1481,4 @@ private fun CollectByQrDialog(
             if (!paid) TextButton(onClick = onDismiss) { Text("Close") }
         }
     )
-}
-
-private fun createFallbackProofBytes(tag: String, orderNum: String): ByteArray {
-    val bitmap = Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(bitmap)
-    val paint = android.graphics.Paint().apply {
-        color = android.graphics.Color.DKGRAY
-        isAntiAlias = true
-    }
-    canvas.drawRect(0f, 0f, 600f, 600f, paint)
-    val textPaint = android.graphics.Paint().apply {
-        color = android.graphics.Color.WHITE
-        textSize = 28f
-        isAntiAlias = true
-        textAlign = android.graphics.Paint.Align.CENTER
-    }
-    canvas.drawText("SNDMART DELIVERY PROOF", 300f, 200f, textPaint)
-    canvas.drawText("Order: $orderNum", 300f, 260f, textPaint)
-    canvas.drawText("Type: $tag", 300f, 320f, textPaint)
-    canvas.drawText(
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()),
-        300f,
-        380f,
-        textPaint
-    )
-    val stream = ByteArrayOutputStream()
-    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
-    return stream.toByteArray()
 }

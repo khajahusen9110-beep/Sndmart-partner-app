@@ -27,6 +27,47 @@ object ImageCompressor {
      */
     const val PROOF_TARGET_BYTES = 30 * 1024
 
+    /**
+     * The FAST path of a proof photo taken with the camera: ONE small decode, ONE rotation and at most three encodes of a small
+     * picture (the catalogue search below can need ten to twenty encodes and two full decodes, a second or two on a phone).
+     * A first try of 800 px at quality 60 is usually near 30-50 KB; a bigger result is shrunk once or twice.
+     */
+    const val PROOF_FAST_SIDE = 800
+    /** A fast-path result up to this size is sent as it is (no second squeeze). */
+    const val PROOF_FAST_ACCEPT_BYTES = 40 * 1024
+
+    /** After an encode of [size] bytes at [side] px: the side that should land near [target] (JPEG size follows the pixel count). */
+    internal fun nextSide(side: Int, size: Int, target: Int): Int =
+        (side * kotlin.math.sqrt(target.toDouble() / size.coerceAtLeast(1)) * 0.92).toInt().coerceIn(360, side)
+
+    /** [src] (already upright) as a small JPEG: see [PROOF_FAST_SIDE]. Never returns an empty array. */
+    fun encodeProofFast(src: Bitmap): ByteArray {
+        fun scaled(side: Int): Bitmap {
+            val longSide = maxOf(src.width, src.height)
+            if (longSide <= side) return src
+            val f = side.toFloat() / longSide
+            return Bitmap.createScaledBitmap(src, maxOf(1, (src.width * f).toInt()), maxOf(1, (src.height * f).toInt()), true)
+        }
+        fun jpeg(b: Bitmap, q: Int): ByteArray = ByteArrayOutputStream(64 * 1024).also { b.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray()
+
+        var bmp = scaled(PROOF_FAST_SIDE)
+        var out = jpeg(bmp, 60)
+        if (out.size > PROOF_FAST_ACCEPT_BYTES) {
+            val side2 = nextSide(maxOf(bmp.width, bmp.height), out.size, PROOF_TARGET_BYTES)
+            if (bmp !== src) bmp.recycle()
+            bmp = scaled(side2)
+            out = jpeg(bmp, 55)
+            if (out.size > PROOF_FAST_ACCEPT_BYTES) {
+                val side3 = nextSide(maxOf(bmp.width, bmp.height), out.size, PROOF_TARGET_BYTES)
+                if (bmp !== src) bmp.recycle()
+                bmp = scaled(side3)
+                out = jpeg(bmp, 45)
+            }
+        }
+        if (bmp !== src) bmp.recycle()
+        return out
+    }
+
     private val SIDES = listOf(1024, 896, 768, 640, 560, 480, 420, 360, 320, 280, 240, 200)
     private val QUALITY_FLOORS = listOf(60, 50, 40, 32, 25, 18)
 

@@ -1523,6 +1523,22 @@ class SupabaseRepository(
             .create(SupabaseApiService::class.java)
     }
 
+    /**
+     * Called when the rider taps the photo button, while the camera app is opening: makes sure the login is fresh and opens the
+     * connection to the storage server (TLS handshake), so the upload that follows the photo starts at once.
+     */
+    suspend fun prewarmProofUpload() = withContext(Dispatchers.IO) {
+        try {
+            withTimeout(5_000L) {
+                ensureValidSession()
+                val base = prefs.customSupabaseUrl.trimEnd('/')
+                proofClient.newCall(okhttp3.Request.Builder().url("$base/storage/v1/").head().build()).execute().close()
+            }
+        } catch (e: Exception) {
+            // only an optimisation: the upload itself still works
+        }
+    }
+
     // The last squeezed proof photo: a retry after a network failure must not squeeze the same picture again.
     @Volatile private var lastPacked: Pair<ByteArray, ByteArray>? = null
 
@@ -1540,7 +1556,9 @@ class SupabaseRepository(
             // About 30 KB: uploads fast on a weak network and the proof stays readable. If the photo cannot be shrunk for any
             // reason the original is sent: a delivery must never be blocked by this.
             val cached = lastPacked?.takeIf { it.first === imageBytes }?.second
-            val packed = cached ?: withContext(Dispatchers.Default) {
+            // A photo that already came through the fast camera path is small enough: no second squeeze (that was the slow part).
+            val alreadySmall = imageBytes.size <= com.example.util.ImageCompressor.PROOF_FAST_ACCEPT_BYTES && com.example.util.ImageCompressor.looksLikeImage(imageBytes)
+            val packed = if (alreadySmall) imageBytes else cached ?: withContext(Dispatchers.Default) {
                 com.example.util.ImageCompressor.compress(imageBytes, com.example.util.ImageCompressor.PROOF_TARGET_BYTES)?.bytes ?: imageBytes
             }.also { lastPacked = imageBytes to it }
             val requestBody = packed.toRequestBody("image/jpeg".toMediaTypeOrNull())
@@ -1548,7 +1566,8 @@ class SupabaseRepository(
             var lastError: String? = null
             for (attempt in 1..3) {
                 try {
-                    val response = withTimeout(75_000L) {
+                    // A 30-50 KB photo needs seconds, not a minute: a stuck attempt gives up early and the next one starts on a fresh connection.
+                    val response = withTimeout(25_000L) {
                         proofApi.uploadStorageObject(
                             apiKey = prefs.customSupabaseKey,
                             bearerToken = bearer(),

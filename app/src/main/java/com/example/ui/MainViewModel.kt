@@ -1087,6 +1087,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Warms up the login and the connection while the camera opens, so the proof photo uploads at once. */
+    fun prewarmProofUpload() {
+        viewModelScope.launch { repository.prewarmProofUpload() }
+    }
+
     suspend fun uploadPickupPhoto(
         assignmentId: String,
         imageBytes: ByteArray

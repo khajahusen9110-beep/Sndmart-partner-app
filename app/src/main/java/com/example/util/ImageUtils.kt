@@ -32,6 +32,39 @@ object ImageUtils {
         return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
+    /**
+     * The fast path for a proof photo straight from the camera file: decoded already small (a 12 MP photo is read at a quarter of its
+     * size), turned upright once and encoded to about 30-50 KB, ready to upload. Null when the file cannot be read (the caller can
+     * fall back to [compressAndResizeUri]).
+     */
+    fun fastProofFromUri(context: Context, uri: Uri): ByteArray? {
+        return try {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val longSide = max(bounds.outWidth, bounds.outHeight)
+            var sample = 1
+            while (longSide / (sample * 2) >= ImageCompressor.PROOF_FAST_SIDE) sample *= 2
+            val decoded = resolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return null
+            val orientation = try {
+                resolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+                    ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (e: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+            val upright = applyExifOrientation(decoded, orientation)
+            ImageCompressor.encodeProofFast(upright).takeIf { it.isNotEmpty() }
+        } catch (e: OutOfMemoryError) {
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "Fast proof photo failed: ${e.message}", e)
+            null
+        }
+    }
+
     fun compressAndResizeUri(
         context: Context,
         uri: Uri,
