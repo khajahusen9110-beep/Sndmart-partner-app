@@ -71,12 +71,21 @@ class TripPreviewScreenshotTest {
                 TripProgressCard(current = one[0], all = one, partnerLat = 15.77, partnerLng = 76.69)
                 Caption("2) After pickup + photo the NEXT shop's page opens by itself")
                 TripProgressCard(current = two[1], all = two, partnerLat = 15.77, partnerLng = 76.70)
+            }
+        }
+        snap("1a_one_shop_at_a_time")
+    }
+
+    // Kept on its own picture: stacked under the others it is taller than the screen and the last button gets squeezed.
+    @Test fun a_collected_shop_page_offers_the_next_shop() {
+        composeTestRule.setContent {
+            Frame {
                 Caption("3) A collected shop's page: no 'Start ride' while shops are left")
                 TripProgressCard(current = two[0], all = two, partnerLat = 15.77, partnerLng = 76.70)
                 NextShopCard(shopsLeft = listOf(two[1], two[2])) {}
             }
         }
-        snap("1_one_shop_at_a_time")
+        snap("1b_next_shop_button")
     }
 
     @Test fun after_all_pickups_one_qr_and_send_otp() {
