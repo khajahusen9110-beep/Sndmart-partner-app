@@ -735,45 +735,9 @@ try {
                     val oid = assignment.orderId.ifBlank { assignment.orders?.id.orEmpty() }
                     if (isTrip) viewModel.prefetchGroupQr(oid) else viewModel.prefetchOrderQr(oid)
                 }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = TealContainer.copy(alpha = 0.3f))
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = TealSecondary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isTrip) "Customer online pay karega? (sab ${tripShops.size} orders, ek hi QR)" else "Customer online pay karega?",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "UPI QR dikhao — paisa seedha Sndmart account me jaayega, aapke paas cash nahi aayega. Pay hote hi apne aap verify ho jaayega.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = { showQrDialog = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("collect_online_qr_button"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = TealSecondary)
-                        ) {
-                            Icon(Icons.Default.QrCode2, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                "Show UPI QR • ₹${qrAmount.let { if (it % 1.0 == 0.0) it.toLong().toString() else "%.2f".format(it) }}",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
+                com.example.ui.components.CollectOnlineCard(
+                    isTrip = isTrip, shopCount = tripShops.size, amount = qrAmount, onShowQr = { showQrDialog = true }
+                )
             }
 
             // Dynamic Action Steps according to Status
@@ -974,34 +938,9 @@ try {
                 "picked_up" -> {
                   if (shopsLeft.isNotEmpty()) {
                     // Other shops of this trip are still to collect: go to the next one first (one shop at a time).
-                    Card(
-                        modifier = Modifier.fillMaxWidth().testTag("pickup_next_shop_card"),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = AmberContainer.copy(alpha = 0.25f))
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            Text(
-                                text = "This shop is collected ✓",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = EmeraldPrimary)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${shopsLeft.size} more shop(s) to collect before you go to the customer. Next: ${shopsLeft.first().storeName}.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Button(
-                                onClick = { com.example.util.AppFeedback.tap(); viewModel.selectAssignmentForDetail(shopsLeft.first()) },
-                                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("go_to_next_shop_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
-                            ) {
-                                Icon(Icons.Default.Storefront, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("GO TO NEXT SHOP: ${shopsLeft.first().storeName}", fontWeight = FontWeight.ExtraBold)
-                            }
-                        }
+                    com.example.ui.components.NextShopCard(shopsLeft) { next ->
+                        com.example.util.AppFeedback.tap()
+                        viewModel.selectAssignmentForDetail(next)
                     }
                   } else {
                     // Step: Start navigation towards customer
@@ -1111,26 +1050,11 @@ try {
                             Spacer(modifier = Modifier.height(10.dp))
 
                             // The customer can see the code in their app. This sends the SAME code once to their WhatsApp.
-                            OutlinedButton(
-                                onClick = {
-                                    if (!otpSending) {
-                                        com.example.util.AppFeedback.tap()
-                                        otpSending = true
-                                        viewModel.sendDeliveryOtp(assignment.id) { otpSending = false }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().testTag("send_otp_whatsapp_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                enabled = !otpSending
-                            ) {
-                                if (otpSending) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = EmeraldPrimary, strokeWidth = 2.dp)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Sending OTP...", fontWeight = FontWeight.Bold)
-                                } else {
-                                    Icon(Icons.Default.Send, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Send OTP to customer's WhatsApp", fontWeight = FontWeight.Bold)
+                            com.example.ui.components.SendOtpWhatsAppButton(sending = otpSending) {
+                                if (!otpSending) {
+                                    com.example.util.AppFeedback.tap()
+                                    otpSending = true
+                                    viewModel.sendDeliveryOtp(assignment.id) { otpSending = false }
                                 }
                             }
 
