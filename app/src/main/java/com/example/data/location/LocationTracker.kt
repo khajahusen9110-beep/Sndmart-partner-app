@@ -79,12 +79,6 @@ class LocationTracker private constructor(
 
     private val pushMutex = Mutex()
 
-    @Volatile
-    private var lastPushed: Pair<Double, Double>? = null
-
-    @Volatile
-    private var lastPushElapsed = 0L
-
     private val fusedLocationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             result.lastLocation?.let { onFix(it) }
@@ -170,7 +164,6 @@ class LocationTracker private constructor(
         trackingStartedElapsed = SystemClock.elapsedRealtime()
         _lastPushOkElapsed.value = 0L
         _problem.value = Problem.NONE
-        lastPushed = null
 
         LocationTrackingService.start(context)
 
@@ -199,16 +192,16 @@ class LocationTracker private constructor(
                             SystemClock.elapsedRealtime() - lastFixElapsedMs < updateIntervalSeconds * 3 * 1000L
                         val position = if (fixIsFresh) _currentLocation.value else getCurrentGpsLocation()
                         // Sent every tick even when stationary, so last_location_at stays fresh:
-                        // the server only offers orders to partners seen in the last 5 minutes.
+                        // the server only offers orders to partners seen in the last 15 minutes.
                         if (position != null) push(position) else _problem.value = Problem.NO_FIX
                     }
                 }
-                // With an order in hand the customer follows the rider: every 30 s. Without one,
-                // every 90 s keeps the partner well inside the server's 5-minute window. After a
-                // failed push the next try comes after 30 s.
-                val busy = hasOrderInHand()
-                val waitMs = if (busy || _problem.value != Problem.NONE) updateIntervalSeconds * 1000L else IDLE_PUSH_INTERVAL_MS
-                waitForNextTick(waitMs, busy)
+                // The server keeps at most one location per 5 minutes (it ignores the rest) and
+                // offers orders to partners seen in the last 15 minutes, so one push every 6 minutes
+                // is enough, with or without an order. After a problem, check again in 1 minute.
+                // Accepting an order sends at once.
+                val waitMs = if (_problem.value != Problem.NONE) RETRY_AFTER_PROBLEM_MS else PUSH_INTERVAL_MS
+                waitForNextTick(waitMs, hasOrderInHand())
             }
         }
     }
@@ -217,7 +210,7 @@ class LocationTracker private constructor(
     private fun hasOrderInHand(): Boolean =
         repository.assignments.value.any { it.status in ORDER_IN_HAND_STATUSES }
 
-    /** Waits [totalMs]; an idle wait ends early when an order is accepted, so the rider shows at once. */
+    /** Waits [totalMs]; a wait without an order ends early when one is accepted, so it is sent at once. */
     private suspend fun waitForNextTick(totalMs: Long, busy: Boolean) {
         var waited = 0L
         while (waited < totalMs) {
@@ -269,31 +262,15 @@ class LocationTracker private constructor(
     private fun onFix(location: Location) {
         if (!isValid(location)) return
         lastFixElapsedMs = SystemClock.elapsedRealtime()
-        val position = Pair(location.latitude, location.longitude)
-        _currentLocation.value = position
+        // Kept on the phone for the map and distances; the server gets it on the regular tick.
+        _currentLocation.value = Pair(location.latitude, location.longitude)
         _hasRealFix.value = true
-        // With an order in hand, push right away after a significant move instead of waiting
-        // for the next tick (at most every 20 s). Without one the regular tick is enough.
-        if (_isTracking.value && hasOrderInHand() && movedSignificantly(position) &&
-            SystemClock.elapsedRealtime() - lastPushElapsed > MIN_MOVE_PUSH_GAP_MS
-        ) {
-            coroutineScope.launch { push(position) }
-        }
-    }
-
-    private fun movedSignificantly(position: Pair<Double, Double>): Boolean {
-        val previous = lastPushed ?: return true
-        val result = FloatArray(1)
-        Location.distanceBetween(previous.first, previous.second, position.first, position.second, result)
-        return result[0] >= SIGNIFICANT_MOVE_METERS
     }
 
     /** Sends one location to the server and records the outcome for the health banner. */
     private suspend fun push(position: Pair<Double, Double>) = pushMutex.withLock {
-        lastPushElapsed = SystemClock.elapsedRealtime()
         repository.updateLocation(position.first, position.second)
             .onSuccess {
-                lastPushed = position
                 _lastPushOkElapsed.value = SystemClock.elapsedRealtime()
                 _problem.value = Problem.NONE
             }
@@ -326,10 +303,11 @@ class LocationTracker private constructor(
 
     companion object {
         private const val TAG = "LocationTracker"
+        /** How often the phone's GPS reports (local only, for the map and distances). */
         const val UPDATE_INTERVAL_SECONDS = 30L
-        private const val SIGNIFICANT_MOVE_METERS = 50f
-        private const val MIN_MOVE_PUSH_GAP_MS = 20_000L
-        private const val IDLE_PUSH_INTERVAL_MS = 90_000L
+        /** How often the location goes to the server (it stores one per 5 minutes at most). */
+        private const val PUSH_INTERVAL_MS = 6 * 60_000L
+        private const val RETRY_AFTER_PROBLEM_MS = 60_000L
         private val ORDER_IN_HAND_STATUSES = setOf("accepted", "arrived_pickup", "picked_up", "out_for_delivery", "arrived_drop")
 
         @Volatile

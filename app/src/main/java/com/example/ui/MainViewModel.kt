@@ -269,7 +269,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val CURRENT_APP_VERSION = BuildConfig.VERSION_NAME
-        private const val LOCATION_STALE_AFTER_MS = 3 * 60 * 1000L
+        // Location goes up every 6 min; the server stops offering orders after 15 min without one.
+        private const val LOCATION_STALE_AFTER_MS = 13 * 60 * 1000L
 
         fun compareVersions(a: String, b: String): Int = com.example.util.compareVersions(a, b)
     }
@@ -299,9 +300,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var changingOnline = false
 
     /**
-     * Non-null while online and the server has not accepted a location for 3 minutes; the
+     * Non-null while online and the server has not accepted a location for 13 minutes; the
      * value says why, for the "Location is not updating" banner. The server only offers
-     * orders to partners whose location is under 5 minutes old.
+     * orders to partners whose location is under 15 minutes old.
      */
     val locationNotUpdating: StateFlow<LocationTracker.Problem?> = combine(
         locationTracker.isTracking,
