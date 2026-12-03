@@ -2199,6 +2199,7 @@ class SupabaseRepository(
         fun clear() { values.clear(); fetchedAt.clear() }
     }
 
+    private val orderRowCache = OrderExtras<OrderDbModel>()
     private val dropAddressCache = OrderExtras<CustomerAddressDbModel>()
     private val liveLocationCache = OrderExtras<OrderLiveLocation>()
     private val tripPayCache = OrderExtras<PartnerTripPay>()
@@ -2314,13 +2315,19 @@ class SupabaseRepository(
         // the order's delivery fee only applies when the city has not set one.
         val cityEarningPerOrder = (_cashStatus.value ?: fetchCashStatus())?.earningPerOrder
 
-        // Identify any assignments missing embedded orders, and batch fetch them if needed
-        val missingOrderIds = rawList
-            .filter { it.orders == null && it.orderId.isNotBlank() }
-            .map { it.orderId }
-            .distinct()
+        // Order rows, drop address, order-time location and trip pay are read once per order and
+        // kept: a finished order never changes and an open one is re-read at most every 2 minutes.
+        // (Before, they were read again for every listed order on every poll - including orders
+        // this partner may not see, e.g. offers they turned down, which never came back.)
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val openOrderIds = rawList.filter { it.status in OPEN_ASSIGNMENT_STATUSES }.map { it.orderId }.toSet()
+        val listedOrderIds = rawList.map { it.orderId }.filter { it.isNotBlank() }.distinct()
 
-        val fetchedOrdersMap = mutableMapOf<String, OrderDbModel>()
+        // Identify any assignments missing embedded orders, and batch fetch them if needed
+        val missingOrderIds = orderRowCache.due(
+            rawList.filter { it.orders == null && it.orderId.isNotBlank() }.map { it.orderId }.distinct(),
+            openOrderIds, nowMs
+        )
         if (missingOrderIds.isNotEmpty()) {
             try {
                 val inQuery = "in.(${missingOrderIds.joinToString(",")})"
@@ -2330,19 +2337,13 @@ class SupabaseRepository(
                     inFilter = inQuery
                 )
                 if (batchRes.isSuccessful && batchRes.body() != null) {
-                    batchRes.body()!!.forEach { fetchedOrdersMap[it.id] = it }
+                    orderRowCache.store(missingOrderIds, batchRes.body()!!.associateBy { it.id }, nowMs)
                 }
             } catch (e: Exception) {
                 Log.d("SupabaseRepo", "Batch order fallback fetch error: ${e.message}")
             }
         }
-
-        // Drop address, order-time location and trip pay are read once per order and kept: a finished
-        // order never changes and an open one is re-read at most every 2 minutes. (Before, all three
-        // were read again for every listed order on every poll.)
-        val nowMs = android.os.SystemClock.elapsedRealtime()
-        val openOrderIds = rawList.filter { it.status in OPEN_ASSIGNMENT_STATUSES }.map { it.orderId }.toSet()
-        val listedOrderIds = rawList.map { it.orderId }.filter { it.isNotBlank() }.distinct()
+        val fetchedOrdersMap = orderRowCache
 
         // The drop address comes without the customer's phone. When the embedded address is missing (the database hides
         // the raw address row from partners), fetch it with partner_order_addresses.
@@ -2817,6 +2818,7 @@ class SupabaseRepository(
         OrderAlertNotifier.cancelAll(context)
         localStages.clear()
         handledAssignmentIds.clear()
+        orderRowCache.clear()
         dropAddressCache.clear()
         liveLocationCache.clear()
         tripPayCache.clear()
