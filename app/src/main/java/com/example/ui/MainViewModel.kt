@@ -94,13 +94,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun requestOpenScreen(name: String) { _openScreen.value = name }
     fun clearOpenScreen() { _openScreen.value = null }
 
-    /** Looks at helper requests and bookings now and then (faster while the app is on screen). */
+    /**
+     * Looks at helper requests and bookings now and then: every 20 s on screen, 45 s in the
+     * background (pushes ring at once; this catches a missed one). A partner who is not a
+     * helper and has no bookings is checked every 3 minutes.
+     */
     fun startHelperWatcher() {
         helperJob?.cancel()
         helperJob = viewModelScope.launch {
             while (true) {
                 refreshHelperNow()
-                delay(if (com.example.MainActivity.isVisible) 10_000L else 30_000L)
+                val ui = _helperUi.value
+                delay(
+                    when {
+                        ui.loaded && !ui.enabled && !ui.hasBookings -> 3 * 60_000L
+                        com.example.MainActivity.isVisible -> 20_000L
+                        else -> 45_000L
+                    }
+                )
             }
         }
     }

@@ -203,8 +203,28 @@ class LocationTracker private constructor(
                         if (position != null) push(position) else _problem.value = Problem.NO_FIX
                     }
                 }
-                delay(updateIntervalSeconds * 1000L)
+                // With an order in hand the customer follows the rider: every 30 s. Without one,
+                // every 90 s keeps the partner well inside the server's 5-minute window. After a
+                // failed push the next try comes after 30 s.
+                val busy = hasOrderInHand()
+                val waitMs = if (busy || _problem.value != Problem.NONE) updateIntervalSeconds * 1000L else IDLE_PUSH_INTERVAL_MS
+                waitForNextTick(waitMs, busy)
             }
+        }
+    }
+
+    /** True while one of the partner's assignments is accepted and not yet delivered. */
+    private fun hasOrderInHand(): Boolean =
+        repository.assignments.value.any { it.status in ORDER_IN_HAND_STATUSES }
+
+    /** Waits [totalMs]; an idle wait ends early when an order is accepted, so the rider shows at once. */
+    private suspend fun waitForNextTick(totalMs: Long, busy: Boolean) {
+        var waited = 0L
+        while (waited < totalMs) {
+            val step = minOf(5_000L, totalMs - waited)
+            delay(step)
+            waited += step
+            if (!busy && hasOrderInHand()) return
         }
     }
 
@@ -252,8 +272,9 @@ class LocationTracker private constructor(
         val position = Pair(location.latitude, location.longitude)
         _currentLocation.value = position
         _hasRealFix.value = true
-        // Push right away after a significant move instead of waiting for the next tick.
-        if (_isTracking.value && movedSignificantly(position) &&
+        // With an order in hand, push right away after a significant move instead of waiting
+        // for the next tick (at most every 20 s). Without one the regular tick is enough.
+        if (_isTracking.value && hasOrderInHand() && movedSignificantly(position) &&
             SystemClock.elapsedRealtime() - lastPushElapsed > MIN_MOVE_PUSH_GAP_MS
         ) {
             coroutineScope.launch { push(position) }
@@ -307,7 +328,9 @@ class LocationTracker private constructor(
         private const val TAG = "LocationTracker"
         const val UPDATE_INTERVAL_SECONDS = 30L
         private const val SIGNIFICANT_MOVE_METERS = 50f
-        private const val MIN_MOVE_PUSH_GAP_MS = 10_000L
+        private const val MIN_MOVE_PUSH_GAP_MS = 20_000L
+        private const val IDLE_PUSH_INTERVAL_MS = 90_000L
+        private val ORDER_IN_HAND_STATUSES = setOf("accepted", "arrived_pickup", "picked_up", "out_for_delivery", "arrived_drop")
 
         @Volatile
         private var INSTANCE: LocationTracker? = null

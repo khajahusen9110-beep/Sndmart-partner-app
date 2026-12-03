@@ -2179,6 +2179,30 @@ class SupabaseRepository(
         return try { job.await() } finally { if (firstPageInFlight === job) firstPageInFlight = null }
     }
 
+    /**
+     * Per-order details kept between assignment polls. Ids never read are always due; an open
+     * order is due again after [openRefreshMs]; a finished order is read once.
+     */
+    private class OrderExtras<T : Any>(private val openRefreshMs: Long = 2 * 60_000L) {
+        private val values = java.util.concurrent.ConcurrentHashMap<String, T>()
+        private val fetchedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        operator fun get(orderId: String): T? = values[orderId]
+        fun due(ids: List<String>, open: Set<String>, now: Long): List<String> = ids.filter { id ->
+            val at = fetchedAt[id]
+            at == null || (id in open && now - at > openRefreshMs)
+        }
+        /** Marks every requested id as read (found or not) and keeps what came back. */
+        fun store(requested: List<String>, found: Map<String, T>, now: Long) {
+            requested.forEach { fetchedAt[it] = now }
+            values.putAll(found)
+        }
+        fun clear() { values.clear(); fetchedAt.clear() }
+    }
+
+    private val dropAddressCache = OrderExtras<CustomerAddressDbModel>()
+    private val liveLocationCache = OrderExtras<OrderLiveLocation>()
+    private val tripPayCache = OrderExtras<PartnerTripPay>()
+
     private suspend fun fetchAssignmentsNow(page: Int = 0, pageSize: Int = ASSIGNMENTS_PAGE_SIZE): List<DeliveryAssignment> = withContext(Dispatchers.IO) {
         val partnerId = _currentPartner.value?.id ?: prefs.currentPartnerId ?: return@withContext emptyList()
         val token = prefs.token ?: return@withContext _assignments.value
@@ -2313,10 +2337,19 @@ class SupabaseRepository(
             }
         }
 
+        // Drop address, order-time location and trip pay are read once per order and kept: a finished
+        // order never changes and an open one is re-read at most every 2 minutes. (Before, all three
+        // were read again for every listed order on every poll.)
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val openOrderIds = rawList.filter { it.status in OPEN_ASSIGNMENT_STATUSES }.map { it.orderId }.toSet()
+        val listedOrderIds = rawList.map { it.orderId }.filter { it.isNotBlank() }.distinct()
+
         // The drop address comes without the customer's phone. When the embedded address is missing (the database hides
         // the raw address row from partners), fetch it with partner_order_addresses.
-        val needAddressFor = rawList.mapNotNull { a -> (a.orders ?: fetchedOrdersMap[a.orderId])?.takeIf { it.customerAddresses == null }?.id }.distinct()
-        val addressByOrder = mutableMapOf<String, CustomerAddressDbModel>()
+        val needAddressFor = dropAddressCache.due(
+            rawList.mapNotNull { a -> (a.orders ?: fetchedOrdersMap[a.orderId])?.takeIf { it.customerAddresses == null }?.id }.distinct(),
+            openOrderIds, nowMs
+        )
         if (needAddressFor.isNotEmpty()) {
             try {
                 val res = apiService.partnerOrderAddresses(
@@ -2324,37 +2357,46 @@ class SupabaseRepository(
                     bearerToken = "Bearer $token",
                     params = mapOf("p_order_ids" to needAddressFor)
                 )
-                res.body()?.forEach { a ->
-                    addressByOrder[a.orderId] = CustomerAddressDbModel(id = a.id ?: "", userId = a.userId, lat = a.lat, lng = a.lng, recipientName = a.recipientName, addressLine = a.addressLine, landmark = a.landmark, city = a.city, pincode = a.pincode)
+                if (res.isSuccessful) {
+                    val found = res.body().orEmpty().associate { a ->
+                        a.orderId to CustomerAddressDbModel(id = a.id ?: "", userId = a.userId, lat = a.lat, lng = a.lng, recipientName = a.recipientName, addressLine = a.addressLine, landmark = a.landmark, city = a.city, pincode = a.pincode)
+                    }
+                    dropAddressCache.store(needAddressFor, found, nowMs)
                 }
             } catch (e: Exception) {
                 Log.d("SupabaseRepo", "Drop address fetch error: ${e.message}")
             }
         }
+        val addressByOrder = dropAddressCache
 
         // The customer's phone location from order time: this is where the order is delivered, not the saved address pin.
-        val liveByOrder = mutableMapOf<String, OrderLiveLocation>()
         try {
-            val ids = rawList.map { it.orderId }.filter { it.isNotBlank() }.distinct()
+            val ids = liveLocationCache.due(listedOrderIds, openOrderIds, nowMs)
             if (ids.isNotEmpty()) {
                 val res = apiService.getOrderLiveLocations(apiKey = prefs.customSupabaseKey, bearerToken = "Bearer $token", inFilter = "in.(${ids.joinToString(",")})")
-                res.body()?.forEach { l -> val oid = l.orderId; if (res.isSuccessful && oid != null && (l.lat != 0.0 || l.lng != 0.0) && (l.accuracyM == null || l.accuracyM <= 150.0)) liveByOrder[oid] = l }
+                if (res.isSuccessful) {
+                    val found = res.body().orEmpty()
+                        .filter { l -> l.orderId != null && (l.lat != 0.0 || l.lng != 0.0) && (l.accuracyM == null || l.accuracyM <= 150.0) }
+                        .associateBy { it.orderId!! }
+                    liveLocationCache.store(ids, found, nowMs)
+                }
             }
         } catch (e: Exception) {
             Log.d("SupabaseRepo", "Live locations fetch error: ${e.message}")
         }
+        val liveByOrder = liveLocationCache
 
         // What each trip pays the partner (base + extra pickups + km), so the offer and the delivery screen show the real amount
-        val tripPayByOrder = mutableMapOf<String, PartnerTripPay>()
         try {
-            val ids = rawList.map { it.orderId }.filter { it.isNotBlank() }.distinct()
+            val ids = tripPayCache.due(listedOrderIds, openOrderIds, nowMs)
             if (ids.isNotEmpty()) {
                 val res = apiService.partnerTripPays(apiKey = prefs.customSupabaseKey, bearerToken = "Bearer $token", params = mapOf("p_order_ids" to ids))
-                if (res.isSuccessful) res.body()?.forEach { t -> tripPayByOrder[t.orderId] = t }
+                if (res.isSuccessful) tripPayCache.store(ids, res.body().orEmpty().associateBy { it.orderId }, nowMs)
             }
         } catch (e: Exception) {
             Log.d("SupabaseRepo", "Trip pay fetch error: ${e.message}")
         }
+        val tripPayByOrder = tripPayCache
 
         return rawList.map { assignment ->
             val order = assignment.orders ?: fetchedOrdersMap[assignment.orderId]
@@ -2775,6 +2817,9 @@ class SupabaseRepository(
         OrderAlertNotifier.cancelAll(context)
         localStages.clear()
         handledAssignmentIds.clear()
+        dropAddressCache.clear()
+        liveLocationCache.clear()
+        tripPayCache.clear()
         assignmentsPage = 0
         _canLoadMoreAssignments.value = true
         _dataFetchError.value = null
@@ -2792,7 +2837,7 @@ class SupabaseRepository(
     }
 
     /**
-     * Polls assignments every 20s while an approved partner is online. FCM pushes give the
+     * Polls assignments every 30s while an approved partner is online. FCM pushes give the
      * instant alert; this is the safety net for missed pushes. Idempotent; started after login
      * and stopped on logout.
      */
@@ -2807,7 +2852,7 @@ class SupabaseRepository(
                     try {
                         // About once a minute re-read the own row: the server sets partners
                         // offline when their location goes stale (see MainViewModel).
-                        if (++tick % 3 == 0) fetchOwnPartnerRow()
+                        if (++tick % 2 == 0) fetchOwnPartnerRow()
                         fetchAssignments()
                     } catch (e: Exception) {
                         Log.d("SupabaseRepo", "Assignment poll error: ${e.message}")
@@ -2912,7 +2957,9 @@ class SupabaseRepository(
     companion object {
         const val MIN_PAYOUT_AMOUNT = 100.0
         private val TERMINAL_STATUSES = setOf("delivered", "cancelled", "rejected")
-        private const val POLL_INTERVAL_MS = 20_000L
+        private val OPEN_ASSIGNMENT_STATUSES = setOf("assigned", "accepted", "arrived_pickup", "picked_up", "out_for_delivery", "arrived_drop")
+        // Offers stay open 60-120 s and FCM rings at once, so a 30 s safety-net poll still catches a missed push.
+        private const val POLL_INTERVAL_MS = 30_000L
         private const val CASH_LEDGER_LIMIT = 1000
 
         @Volatile
