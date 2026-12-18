@@ -112,8 +112,9 @@ fun CashSettlementScreen(
             Spacer(Modifier.height(6.dp))
             Text(
                 "You are holding ₹${rupees(status.cashInHand)} of cash-on-delivery money" +
-                    (status.cashLimit?.let { ", the limit for your city is ₹${rupees(it)}" } ?: "") +
-                    ". Pay it to Sndmart by UPI. You can pay any amount from ₹100: the app opens again by itself once your cash is below the limit.",
+                    (status.cashLimit?.let { ", your limit is ₹${rupees(it)}" } ?: "") +
+                    ". Pay it to Sndmart by UPI. You can pay any amount from ₹100: the app opens again by itself once your cash is below the limit." +
+                    (codLimitRule(status)?.let { "\n\n$it" } ?: ""),
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(20.dp))
@@ -282,6 +283,17 @@ private fun AmountPicker(status: CashStatus, text: String, onText: (String) -> U
             color = MaterialTheme.colorScheme.outline
         )
     }
+}
+
+/**
+ * How the COD limit works when the server adjusts cash from earnings: limit = the bigger of the
+ * city's starting limit (₹300) and the unpaid earnings. Null on an older server.
+ */
+fun codLimitRule(status: CashStatus): String? {
+    if (!status.autoAdjust) return null
+    val start = status.codStartLimit ?: return null
+    return "Your COD limit is ₹${rupees(start)} or your unpaid earnings, whichever is more. " +
+        "Cash you hold is cut from your earnings automatically, so earn more to carry more cash."
 }
 
 /** Dashboard notice while blocked but still finishing an accepted delivery. */

@@ -56,7 +56,7 @@ fun TripProgressCard(
                     color = if (isPickedUp(a)) Color(0xFF6B7280) else Color(0xFF1F2937)
                 )
             }
-            Text("One delivery code and one photo at the customer's door complete all the orders.", fontSize = 11.sp, color = Color(0xFF6B7280))
+            Text("One delivery code at the customer's door (and one photo, if your city asks) completes all the orders.", fontSize = 11.sp, color = Color(0xFF6B7280))
         }
     }
 }

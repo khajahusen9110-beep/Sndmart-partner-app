@@ -375,6 +375,19 @@ interface SupabaseApiService {
     @POST("rest/v1/rpc/partner_incentive_status")
     suspend fun rpcIncentiveStatus(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, String>): Response<ResponseBody>
 
+    // Security deposit, COD limit, photo rule and delivery slots
+    @POST("rest/v1/rpc/partner_work_status")
+    suspend fun rpcWorkStatus(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, String>): Response<ResponseBody>
+
+    @POST("rest/v1/rpc/partner_shift_board")
+    suspend fun rpcShiftBoard(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, String>): Response<ResponseBody>
+
+    @POST("rest/v1/rpc/partner_book_shift")
+    suspend fun rpcBookShift(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, String>): Response<ResponseBody>
+
+    @POST("rest/v1/rpc/partner_cancel_shift")
+    suspend fun rpcCancelShift(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, String>): Response<ResponseBody>
+
     // Quick Helper: join as helper
     @POST("rest/v1/rpc/partner_helper_join_info")
     suspend fun rpcHelperJoinInfo(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, String>): Response<ResponseBody>

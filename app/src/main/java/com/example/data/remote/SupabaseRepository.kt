@@ -1366,6 +1366,54 @@ class SupabaseRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
+    /** Deposit, COD limit, proof-photo rule and the running / next slot. Null on failure (server not updated yet). */
+    private val _workStatus = MutableStateFlow<WorkStatus?>(null)
+    val workStatus: StateFlow<WorkStatus?> = _workStatus.asStateFlow()
+
+    suspend fun fetchWorkStatus(): WorkStatus? = withContext(Dispatchers.IO) {
+        if (prefs.token == null) return@withContext _workStatus.value
+        try {
+            ensureValidSession()
+            val response = apiService.rpcWorkStatus(prefs.customSupabaseKey, bearer(), emptyMap())
+            if (response.isSuccessful) {
+                _workStatus.value = WorkStatus.from(JSONObject(response.body()?.string().orEmpty()))
+            } else {
+                Log.w("SupabaseRepo", errorMessage(response, "Work status unavailable"))
+            }
+        } catch (e: Exception) {
+            Log.w("SupabaseRepo", "Work status fetch failed: ${e.message}")
+        }
+        _workStatus.value
+    }
+
+    suspend fun getShiftBoard(): Result<ShiftBoard> = withContext(Dispatchers.IO) {
+        try {
+            ensureValidSession()
+            val response = apiService.rpcShiftBoard(prefs.customSupabaseKey, bearer(), emptyMap())
+            if (!response.isSuccessful) return@withContext Result.failure(Exception(errorMessage(response, "Could not load slots")))
+            Result.success(ShiftBoard.from(JSONObject(response.body()?.string().orEmpty())))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun bookShift(slotId: String, date: String): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            ensureValidSession()
+            val response = apiService.rpcBookShift(prefs.customSupabaseKey, bearer(), mapOf("p_slot_id" to slotId, "p_date" to date))
+            if (response.isSuccessful) Result.success(Unit) else Result.failure(Exception(errorMessage(response, "Could not book this slot")))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    /** Returns the new status: "cancelled" (free) or "late_cancelled" (penalty). */
+    suspend fun cancelShift(bookingId: String): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            ensureValidSession()
+            val response = apiService.rpcCancelShift(prefs.customSupabaseKey, bearer(), mapOf("p_booking_id" to bookingId))
+            if (!response.isSuccessful) return@withContext Result.failure(Exception(errorMessage(response, "Could not cancel this slot")))
+            val status = try { JSONObject(response.body()?.string().orEmpty()).optString("status", "cancelled") } catch (e: Exception) { "cancelled" }
+            Result.success(status)
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
     /** Whether to invite this partner to join as a helper: (cityEnabled, helperEnabled, requestStatus). */
     suspend fun getHelperJoinInfo(): Result<Triple<Boolean, Boolean, String?>> = withContext(Dispatchers.IO) {
         try {
@@ -1613,7 +1661,8 @@ class SupabaseRepository(
 
     suspend fun markPickedUp(assignmentId: String, pickupPhotoUrl: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            if (pickupPhotoUrl.isBlank()) {
+            // A blank photo is sent as "" : the server checks whether this city still requires one.
+            if (pickupPhotoUrl.isBlank() && _workStatus.value?.requireProofPhotos != false) {
                 return@withContext Result.failure(Exception("Pickup photo is required"))
             }
             ensureValidSession()
@@ -1642,7 +1691,7 @@ class SupabaseRepository(
                 it.copy(
                     status = "picked_up",
                     pickedUpAt = row?.text("picked_up_at") ?: currentIsoTimestamp(),
-                    pickupPhotoUrl = pickupPhotoUrl,
+                    pickupPhotoUrl = pickupPhotoUrl.ifBlank { it.pickupPhotoUrl },
                     estimatedDeliveryAt = row?.text("estimated_delivery_at") ?: it.estimatedDeliveryAt,
                     estimatedDeliveryMinutes = row?.text("estimated_delivery_minutes")?.toDoubleOrNull()?.toInt()
                         ?: it.estimatedDeliveryMinutes
@@ -1680,7 +1729,7 @@ class SupabaseRepository(
         deliveredPhotoUrl: String
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            if (deliveredPhotoUrl.isBlank()) {
+            if (deliveredPhotoUrl.isBlank() && _workStatus.value?.requireProofPhotos != false) {
                 return@withContext Result.failure(Exception("Delivery proof photo is required"))
             }
             ensureValidSession()
@@ -1710,7 +1759,7 @@ class SupabaseRepository(
             doneIds.forEach { id ->
                 localStages.remove(id)
                 updateLocalAssignment(id) {
-                    it.copy(status = "delivered", deliveredAt = currentIsoTimestamp(), deliveredPhotoUrl = deliveredPhotoUrl)
+                    it.copy(status = "delivered", deliveredAt = currentIsoTimestamp(), deliveredPhotoUrl = deliveredPhotoUrl.ifBlank { it.deliveredPhotoUrl })
                 }
             }
             _currentPartner.update { it?.copy(totalDeliveries = it.totalDeliveries + doneIds.size) }
@@ -1724,6 +1773,7 @@ class SupabaseRepository(
                 fetchCashLedger()
                 fetchCashStatus()
                 fetchAssignments()
+                fetchWorkStatus()
             }
             Result.success(true)
         } catch (e: Exception) {
@@ -1852,6 +1902,7 @@ class SupabaseRepository(
             if (result == "paid" || result == "already_paid") {
                 fetchCashStatus()
                 fetchCashLedger()
+                fetchWorkStatus()
             }
             Result.success(result)
         } catch (e: Exception) {
@@ -2560,6 +2611,12 @@ class SupabaseRepository(
                         earning.copy(orderNumber = if (earning.netEarning < 0) "Quick Helper commission" else "Quick Helper job")
                     } else if (earning.source == "weekly_incentive") {
                         earning.copy(orderNumber = "Weekly target bonus")
+                    } else if (earning.source == "cash_adjust") {
+                        earning.copy(orderNumber = "COD cash adjusted")
+                    } else if (earning.source == "slot_guarantee") {
+                        earning.copy(orderNumber = "Slot waiting top-up")
+                    } else if (earning.source == "slot_penalty") {
+                        earning.copy(orderNumber = "Slot penalty")
                     } else if (earning.orderNumber.isBlank() && !earning.orderId.isNullOrBlank()) {
                         earning.copy(orderNumber = "Order #${earning.orderId.takeLast(6).uppercase()}")
                     } else earning
@@ -2795,7 +2852,9 @@ class SupabaseRepository(
                 // What the first screen needs goes first, alone, so it is not slowed by the rest on a weak network...
                 val assignmentsDeferred = async { fetchAssignments(page = 0) }
                 val cashStatusDeferred = async { fetchCashStatus() }
-                awaitAll(assignmentsDeferred, cashStatusDeferred)
+                // deposit gate and proof-photo rule decide what the first screen shows
+                val workStatusDeferred = async { fetchWorkStatus() }
+                awaitAll(assignmentsDeferred, cashStatusDeferred, workStatusDeferred)
                 _isDataLoading.value = false
                 // ...then the other tabs' data (earnings, payouts, notifications ...) follows in parallel.
                 awaitAll(
@@ -2831,6 +2890,7 @@ class SupabaseRepository(
         _earnings.value = emptyList()
         _cashLedger.value = emptyList()
         _cashStatus.value = null
+        _workStatus.value = null
         _paymentRequests.value = emptyList()
         _bankDetails.value = null
         _notifications.value = emptyList()

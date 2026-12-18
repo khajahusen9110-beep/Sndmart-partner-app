@@ -313,7 +313,12 @@ data class CashStatus(
     @Json(name = "settlement_upi_id") val settlementUpiId: String? = null,
     @Json(name = "settlement_upi_name") val settlementUpiName: String? = null,
     @Json(name = "earning_per_order") val earningPerOrder: Double? = null,
-    @Json(name = "last_settlement") val lastSettlement: CashSettlementInfo? = null
+    @Json(name = "last_settlement") val lastSettlement: CashSettlementInfo? = null,
+    /** The city's starting COD limit (₹300 by default); the real limit is the bigger of this and [wallet]. */
+    @Json(name = "cod_start_limit") val codStartLimit: Double? = null,
+    /** Unpaid earnings: COD cash is cut from them automatically. */
+    val wallet: Double? = null,
+    @Json(name = "auto_adjust") val autoAdjust: Boolean = false
 ) {
     /** The app is locked on the settlement screen (deliveries already accepted come first). */
     val mustSettle: Boolean get() = blocked && !hasActiveDelivery

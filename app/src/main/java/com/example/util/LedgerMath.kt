@@ -63,11 +63,15 @@ fun todayEarnings(
         parseIsoMillis(earning.createdAt)?.let { dayKey(it, timeZone) == today } ?: false
     }
     return EarningsSummary(
-        total = todays.sumOf { it.netEarning },
-        deliveries = todays.size,
+        // COD cash cut from earnings is the partner's own cash coming back, not money lost today.
+        total = todays.filterNot { it.source == "cash_adjust" }.sumOf { it.netEarning },
+        deliveries = todays.count { it.source !in NOT_A_DELIVERY },
         pending = todays.count { it.status == "pending" }
     )
 }
+
+/** Wallet rows that are not a delivery: bonuses, COD cash adjusted from earnings, slot top-up and penalty. */
+val NOT_A_DELIVERY = setOf("weekly_incentive", "cash_adjust", "slot_guarantee", "slot_penalty")
 
 private fun dayKey(millis: Long, timeZone: TimeZone): Int {
     val cal = Calendar.getInstance(timeZone).apply { timeInMillis = millis }

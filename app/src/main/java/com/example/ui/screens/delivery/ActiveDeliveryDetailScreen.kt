@@ -76,6 +76,8 @@ fun ActiveDeliveryDetailScreen(
 
     val pickupUploadState by viewModel.pickupPhotoUploadState.collectAsState()
     val dropUploadState by viewModel.dropPhotoUploadState.collectAsState()
+    // The City Admin can switch pickup / doorstep proof photos off; then the steps skip the camera.
+    val photosRequired by viewModel.proofPhotosRequired.collectAsState()
 
     var lastPickupPhotoBytes by remember { mutableStateOf<ByteArray?>(null) }
     var lastDropPhotoBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -712,142 +714,144 @@ try {
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Verify packed bag with darkstore supervisor and take a photo of the bag.",
+                                text = if (photosRequired) "Verify packed bag with darkstore supervisor and take a photo of the bag." else "Verify the packed bag with the store, then confirm pickup.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Photo capture with genuine server upload
-                            OutlinedButton(
-                                onClick = {
-                                    if (!isUploadingPickupPhoto) {
-                                        openPickupCamera()
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("capture_pickup_photo_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                enabled = !isActionLoading && !isUploadingPickupPhoto,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = when {
-                                        isPickupPhotoSuccess -> EmeraldContainer
-                                        pickupUploadState is UploadState.Error -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-                                        else -> Color.Transparent
-                                    }
-                                )
-                            ) {
-                                when {
-                                    isUploadingPickupPhoto -> {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = EmeraldPrimary, strokeWidth = 2.dp)
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Uploading Bag Photo...", fontWeight = FontWeight.Bold)
-                                    }
-                                    isPickupPhotoSuccess -> {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            tint = EmeraldPrimary
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Pickup Photo Attached ✓",
-                                            fontWeight = FontWeight.Bold,
-                                            color = EmeraldPrimary
-                                        )
-                                    }
-                                    pickupUploadState is UploadState.Error -> {
-                                        Icon(
-                                            imageVector = Icons.Default.ErrorOutline,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Upload Failed (Tap to Change)",
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                    else -> {
-                                        Icon(
-                                            imageVector = Icons.Default.CameraAlt,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Take / Upload Bag Photo (Mandatory)",
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Error card with retry affordance
-                            if (pickupUploadState is UploadState.Error) {
-                                val errorMsg = (pickupUploadState as UploadState.Error).message
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
+                            if (photosRequired) {
+                                // Photo capture with genuine server upload
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!isUploadingPickupPhoto) {
+                                            openPickupCamera()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("capture_pickup_photo_button"),
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                                    enabled = !isActionLoading && !isUploadingPickupPhoto,
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = when {
+                                            isPickupPhotoSuccess -> EmeraldContainer
+                                            pickupUploadState is UploadState.Error -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+                                            else -> Color.Transparent
+                                        }
                                     )
                                 ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                    when {
+                                        isUploadingPickupPhoto -> {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = EmeraldPrimary, strokeWidth = 2.dp)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Uploading Bag Photo...", fontWeight = FontWeight.Bold)
+                                        }
+                                        isPickupPhotoSuccess -> {
                                             Icon(
-                                                imageVector = Icons.Default.ErrorOutline,
+                                                imageVector = Icons.Default.CheckCircle,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(20.dp)
+                                                tint = EmeraldPrimary
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
-                                                text = "Upload Failed",
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                                text = "Pickup Photo Attached ✓",
+                                                fontWeight = FontWeight.Bold,
+                                                color = EmeraldPrimary
                                             )
                                         }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = errorMsg,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.End
-                                        ) {
-                                            OutlinedButton(
-                                                onClick = { openPickupCamera() },
-                                                modifier = Modifier.height(36.dp),
-                                                shape = RoundedCornerShape(8.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp)
-                                            ) {
-                                                Text("Choose Other", style = MaterialTheme.typography.labelMedium)
-                                            }
+                                        pickupUploadState is UploadState.Error -> {
+                                            Icon(
+                                                imageVector = Icons.Default.ErrorOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Button(
-                                                onClick = { retryPickupPhotoUpload() },
-                                                modifier = Modifier
-                                                    .height(36.dp)
-                                                    .testTag("retry_pickup_upload_button"),
-                                                shape = RoundedCornerShape(8.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                                contentPadding = PaddingValues(horizontal = 12.dp)
-                                            ) {
+                                            Text(
+                                                text = "Upload Failed (Tap to Change)",
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                        else -> {
+                                            Icon(
+                                                imageVector = Icons.Default.CameraAlt,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Take / Upload Bag Photo (Mandatory)",
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Error card with retry affordance
+                                if (pickupUploadState is UploadState.Error) {
+                                    val errorMsg = (pickupUploadState as UploadState.Error).message
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                                        )
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(
-                                                    Icons.Default.Refresh,
+                                                    imageVector = Icons.Default.ErrorOutline,
                                                     contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(20.dp)
                                                 )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Retry Upload", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = "Upload Failed",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = errorMsg,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { openPickupCamera() },
+                                                    modifier = Modifier.height(36.dp),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp)
+                                                ) {
+                                                    Text("Choose Other", style = MaterialTheme.typography.labelMedium)
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Button(
+                                                    onClick = { retryPickupPhotoUpload() },
+                                                    modifier = Modifier
+                                                        .height(36.dp)
+                                                        .testTag("retry_pickup_upload_button"),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Refresh,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Retry Upload", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                         }
                                     }
@@ -858,7 +862,7 @@ try {
 
                             Button(
                                 onClick = {
-                                    if (!isPickupPhotoSuccess || currentPickupPhotoPath.isBlank()) {
+                                    if (photosRequired && (!isPickupPhotoSuccess || currentPickupPhotoPath.isBlank())) {
                                         viewModel.showMessage("Mandatory: Please photograph and upload the packed order bag first")
                                         return@Button
                                     }
@@ -873,7 +877,7 @@ try {
                                     .height(52.dp)
                                     .testTag("mark_picked_up_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                enabled = !isActionLoading && isPickupPhotoSuccess && currentPickupPhotoPath.isNotBlank(),
+                                enabled = !isActionLoading && (!photosRequired || (isPickupPhotoSuccess && currentPickupPhotoPath.isNotBlank())),
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                             ) {
                                 if (isActionLoading) {
@@ -1028,135 +1032,137 @@ try {
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            // Delivery Doorstep Photo Proof with genuine server upload
-                            OutlinedButton(
-                                onClick = {
-                                    if (!isUploadingDropPhoto) {
-                                        openDropCamera()
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("capture_delivered_photo_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                enabled = !isActionLoading && !isUploadingDropPhoto,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = when {
-                                        isDropPhotoSuccess -> EmeraldContainer
-                                        dropUploadState is UploadState.Error -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-                                        else -> Color.Transparent
-                                    }
-                                )
-                            ) {
-                                when {
-                                    isUploadingDropPhoto -> {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = EmeraldPrimary, strokeWidth = 2.dp)
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Uploading Doorstep Photo...", fontWeight = FontWeight.Bold)
-                                    }
-                                    isDropPhotoSuccess -> {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            tint = EmeraldPrimary
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Doorstep Photo Attached ✓",
-                                            fontWeight = FontWeight.Bold,
-                                            color = EmeraldPrimary
-                                        )
-                                    }
-                                    dropUploadState is UploadState.Error -> {
-                                        Icon(
-                                            imageVector = Icons.Default.ErrorOutline,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Upload Failed (Tap to Change)",
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                    else -> {
-                                        Icon(
-                                            imageVector = Icons.Default.CameraAlt,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Take Doorstep Photo (Mandatory)",
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Error card with retry affordance
-                            if (dropUploadState is UploadState.Error) {
-                                val errorMsg = (dropUploadState as UploadState.Error).message
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
+                            if (photosRequired) {
+                                // Delivery Doorstep Photo Proof with genuine server upload
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!isUploadingDropPhoto) {
+                                            openDropCamera()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("capture_delivered_photo_button"),
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                                    enabled = !isActionLoading && !isUploadingDropPhoto,
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = when {
+                                            isDropPhotoSuccess -> EmeraldContainer
+                                            dropUploadState is UploadState.Error -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+                                            else -> Color.Transparent
+                                        }
                                     )
                                 ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                    when {
+                                        isUploadingDropPhoto -> {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = EmeraldPrimary, strokeWidth = 2.dp)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Uploading Doorstep Photo...", fontWeight = FontWeight.Bold)
+                                        }
+                                        isDropPhotoSuccess -> {
                                             Icon(
-                                                imageVector = Icons.Default.ErrorOutline,
+                                                imageVector = Icons.Default.CheckCircle,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(20.dp)
+                                                tint = EmeraldPrimary
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
-                                                text = "Upload Failed",
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                                text = "Doorstep Photo Attached ✓",
+                                                fontWeight = FontWeight.Bold,
+                                                color = EmeraldPrimary
                                             )
                                         }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = errorMsg,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.End
-                                        ) {
-                                            OutlinedButton(
-                                                onClick = { openDropCamera() },
-                                                modifier = Modifier.height(36.dp),
-                                                shape = RoundedCornerShape(8.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp)
-                                            ) {
-                                                Text("Choose Other", style = MaterialTheme.typography.labelMedium)
-                                            }
+                                        dropUploadState is UploadState.Error -> {
+                                            Icon(
+                                                imageVector = Icons.Default.ErrorOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Button(
-                                                onClick = { retryDropPhotoUpload() },
-                                                modifier = Modifier
-                                                    .height(36.dp)
-                                                    .testTag("retry_drop_upload_button"),
-                                                shape = RoundedCornerShape(8.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                                contentPadding = PaddingValues(horizontal = 12.dp)
-                                            ) {
+                                            Text(
+                                                text = "Upload Failed (Tap to Change)",
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                        else -> {
+                                            Icon(
+                                                imageVector = Icons.Default.CameraAlt,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Take Doorstep Photo (Mandatory)",
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Error card with retry affordance
+                                if (dropUploadState is UploadState.Error) {
+                                    val errorMsg = (dropUploadState as UploadState.Error).message
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                                        )
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(
-                                                    Icons.Default.Refresh,
+                                                    imageVector = Icons.Default.ErrorOutline,
                                                     contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(20.dp)
                                                 )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Retry Upload", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = "Upload Failed",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = errorMsg,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { openDropCamera() },
+                                                    modifier = Modifier.height(36.dp),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp)
+                                                ) {
+                                                    Text("Choose Other", style = MaterialTheme.typography.labelMedium)
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Button(
+                                                    onClick = { retryDropPhotoUpload() },
+                                                    modifier = Modifier
+                                                        .height(36.dp)
+                                                        .testTag("retry_drop_upload_button"),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Refresh,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Retry Upload", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                         }
                                     }
@@ -1168,7 +1174,7 @@ try {
                             Button(
                                 onClick = {
                                     focusManager.clearFocus()
-                                    if (!isDropPhotoSuccess || currentDropPhotoPath.isBlank()) {
+                                    if (photosRequired && (!isDropPhotoSuccess || currentDropPhotoPath.isBlank())) {
                                         viewModel.showMessage("Mandatory: Please photograph the delivered packet at doorstep")
                                         return@Button
                                     }
@@ -1197,7 +1203,7 @@ try {
                                     .height(52.dp)
                                     .testTag("complete_delivery_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                enabled = !isActionLoading && deliveryOtp.length >= 4 && isDropPhotoSuccess && currentDropPhotoPath.isNotBlank(),
+                                enabled = !isActionLoading && deliveryOtp.length >= 4 && (!photosRequired || (isDropPhotoSuccess && currentDropPhotoPath.isNotBlank())),
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                             ) {
                                 if (isActionLoading) {
@@ -1387,7 +1393,7 @@ private fun CollectByQrDialog(
             ) {
                 when {
                     paid -> Text(
-                        "₹$amount online receive ho gaya. Ab cash collect karne ki zaroorat nahi — normal tarike se OTP + photo se delivery complete karo.",
+                        "₹$amount online receive ho gaya. Ab cash collect karne ki zaroorat nahi — normal tarike se OTP se delivery complete karo.",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )

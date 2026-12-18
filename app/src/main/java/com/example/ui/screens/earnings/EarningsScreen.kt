@@ -224,6 +224,18 @@ fun EarningsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Slate900.copy(alpha = 0.85f)
                                 )
+                                cashStatus?.let { st ->
+                                    val rule = com.example.ui.components.codLimitRule(st)
+                                    if (rule != null) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = (st.cashLimit?.let { "Your COD limit now: ₹${formatAmount(it)}. " } ?: "") + rule,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Slate900,
+                                            modifier = Modifier.testTag("cod_limit_rule")
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Button(
                                     onClick = {
@@ -384,9 +396,10 @@ fun EarningItemCard(earning: DeliveryEarning) {
                     Text(text = earning.createdAt, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
+                val negative = earning.netEarning < 0
                 Text(
-                    text = "+₹${earning.netEarning.toInt()}",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, color = EmeraldPrimary)
+                    text = (if (negative) "−₹" else "+₹") + formatAmount(kotlin.math.abs(earning.netEarning)),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, color = if (negative) StatusRejectedRed else EmeraldPrimary)
                 )
             }
 
@@ -398,7 +411,15 @@ fun EarningItemCard(earning: DeliveryEarning) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                if (earning.source == "weekly_incentive") {
+                val walletNote = when (earning.source) {
+                    "cash_adjust" -> "COD cash you held, cut from your earnings automatically"
+                    "slot_guarantee" -> "Your slot trip pay was less than the waiting amount, so Sndmart added the rest"
+                    "slot_penalty" -> "Slot cancelled late or not completed"
+                    else -> null
+                }
+                if (walletNote != null) {
+                    Text(text = walletNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                } else if (earning.source == "weekly_incentive") {
                     Text(text = "Weekly bonus: +₹${earning.incentive.toInt()}", style = MaterialTheme.typography.labelSmall.copy(color = EmeraldPrimary, fontWeight = FontWeight.Bold))
                 } else {
                     val base = (earning.deliveryFee - earning.kmPay - earning.pickupPay).coerceAtLeast(0.0)
@@ -412,11 +433,11 @@ fun EarningItemCard(earning: DeliveryEarning) {
                     }
                     Text(text = parts.joinToString(" + "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                 }
-                if (earning.incentive > 0 && earning.source != "weekly_incentive") {
+                if (earning.incentive > 0 && earning.source != "weekly_incentive" && walletNote == null) {
                     Text(text = "Bonus: +₹${earning.incentive.toInt()}", style = MaterialTheme.typography.labelSmall.copy(color = EmeraldPrimary, fontWeight = FontWeight.Bold))
                 }
                 StatusPill(
-                    text = earning.status,
+                    text = if (earning.netEarning < 0 && earning.status == "pending") "deducted" else earning.status,
                     statusColor = if (earning.status == "paid") StatusOnlineGreen else AmberAccent,
                     bgColor = if (earning.status == "paid") EmeraldContainer else AmberContainer
                 )
@@ -461,6 +482,8 @@ fun CashLedgerItemCard(entry: CashLedgerEntry) {
                     Text(
                         text = if (isCollected) {
                             "Cash collected · ${entry.orderNumber?.let { "Order #$it" } ?: "Order"}"
+                        } else if (entry.notes.orEmpty().startsWith("Adjusted from your earnings")) {
+                            "Adjusted from earnings"
                         } else {
                             "Handed over to hub"
                         },

@@ -38,6 +38,7 @@ import com.example.ui.components.DeliveryTopAppBar
 import com.example.ui.components.MaintenanceBanner
 import com.example.ui.components.AppGateRequirements
 import com.example.ui.components.CashSettlementScreen
+import com.example.ui.components.DepositDueScreen
 import com.example.ui.components.AppPermissionGateScreen
 import com.example.ui.components.rememberMissingGoOnlineRequirements
 import com.example.ui.screens.auth.AuthScreen
@@ -141,7 +142,7 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
         setContent {
             MyApplicationTheme {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().then(com.example.util.TapFeedbackModifier)) {
-                    MainAppRoot(viewModel = viewModel, onUpdateApp = ::startAppUpdate, onPayCash = ::startCashPayment)
+                    MainAppRoot(viewModel = viewModel, onUpdateApp = ::startAppUpdate, onPayCash = ::startCashPayment, onPayDeposit = ::startDepositPayment)
                 }
             }
         }
@@ -196,7 +197,7 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
         const val ACTION_ACCEPT_HELPER = "com.sndmart.delivery.action.ACCEPT_HELPER"
         const val EXTRA_OPEN_HELPER = "open_helper_tab"
 
-        /** A push for incentives or wallet money opens that screen ("incentives" / "earnings"). */
+        /** A push opens that screen: "incentives", "earnings", "slots" or "home". */
         const val EXTRA_OPEN_SCREEN = "open_screen"
 
         /** True while the app is on screen; a new offer then opens full screen directly. */
@@ -222,6 +223,13 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
         }
     }
 
+    private fun startDepositPayment() {
+        viewModel.payDeposit { order, phone ->
+            com.example.util.CashPaymentCheckout.open(this, order, phone, "Security deposit")
+                .onFailure { viewModel.showMessage("Could not open the payment screen") }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         isVisible = true
@@ -237,7 +245,7 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCash: (Double) -> Unit = {}) {
+fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCash: (Double) -> Unit = {}, onPayDeposit: () -> Unit = {}) {
     val authState by viewModel.authUiState.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
     val selectedAssignment by viewModel.selectedAssignmentForDetail.collectAsState()
@@ -266,6 +274,7 @@ fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCas
             when (name) {
                 "helper" -> viewModel.openHelperTab()
                 "incentives" -> viewModel.requestOpenScreen("incentives")
+                "slots" -> viewModel.requestOpenScreen("slots")
                 "earnings" -> currentTab = MainNavigationTab.EARNINGS
                 "orders" -> currentTab = MainNavigationTab.DELIVERIES
                 "home" -> currentTab = MainNavigationTab.DASHBOARD
@@ -277,7 +286,8 @@ fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCas
     LaunchedEffect(openScreen) {
         when (openScreen) {
             "earnings" -> { currentTab = MainNavigationTab.EARNINGS; viewModel.clearOpenScreen() }
-            "incentives" -> currentTab = MainNavigationTab.DASHBOARD
+            "incentives", "slots" -> currentTab = MainNavigationTab.DASHBOARD
+            "home" -> { currentTab = MainNavigationTab.DASHBOARD; viewModel.clearOpenScreen() }
         }
     }
     // an accepted request or a helper notification opens the Helper tab
@@ -345,6 +355,23 @@ fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCas
                 onRefresh = { viewModel.refreshCashStatus() },
                 onSubmit = { utr, amount, done -> viewModel.submitCashSettlement(utr, amount, done) },
                 onPayOnline = onPayCash,
+                onSignOut = { viewModel.signOut() }
+            )
+            SnackbarHost(snackbarHostState, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+        }
+        return
+    }
+
+    // A new partner approved in a city that asks for a security deposit: pay it before working.
+    val workStatus by viewModel.workStatus.collectAsState()
+    val depositStatus = workStatus?.takeIf { it.depositDue && cashStatus?.hasActiveDelivery != true && authState is AuthUiState.Authenticated }
+    if (depositStatus != null) {
+        Box(Modifier.fillMaxSize()) {
+            DepositDueScreen(
+                amount = depositStatus.depositAmount,
+                isLoading = isActionLoading,
+                onPay = onPayDeposit,
+                onRefresh = { viewModel.refreshWorkStatus() },
                 onSignOut = { viewModel.signOut() }
             )
             SnackbarHost(snackbarHostState, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))

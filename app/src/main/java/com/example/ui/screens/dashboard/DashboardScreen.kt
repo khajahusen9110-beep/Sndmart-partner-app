@@ -199,6 +199,22 @@ fun DashboardScreen(
     LaunchedEffect(openScreen, incentive) { if (openScreen == "incentives" && incentive != null) { showIncentive = true; viewModel.clearOpenScreen() } }
     if (showIncentive) incentive?.let { IncentiveDialog(it, onClose = { showIncentive = false }) }
 
+    // Delivery slots: the running / next booked slot on the dashboard, and the full Slots screen
+    val workStatus by viewModel.workStatus.collectAsState()
+    var showSlots by remember { mutableStateOf(false) }
+    var confirmOfflineSlot by remember { mutableStateOf<com.example.data.model.ShiftBooking?>(null) }
+    val slotNow = com.example.ui.screens.slots.rememberNow()
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); viewModel.refreshWorkStatus() } }
+    LaunchedEffect(openScreen, workStatus) { if (openScreen == "slots" && workStatus != null) { showSlots = true; viewModel.clearOpenScreen() } }
+    if (showSlots) com.example.ui.screens.slots.SlotsDialog(viewModel, onClose = { showSlots = false; viewModel.refreshWorkStatus() })
+    confirmOfflineSlot?.let { b ->
+        com.example.ui.screens.slots.OfflineDuringSlotDialog(
+            b,
+            onStay = { confirmOfflineSlot = null },
+            onGoOffline = { confirmOfflineSlot = null; viewModel.toggleOffline() }
+        )
+    }
+
     // Invitation to join as helper (Kannada + English): a popup once a day, and a card on the dashboard
     val helperInvite by viewModel.helperInvite.collectAsState()
     var showInvite by remember { mutableStateOf(false) }
@@ -223,6 +239,7 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (hasRemote) item { com.example.remote.RemoteBlocksStrip("home", onScreen = { com.example.remote.RemoteActions.open(it) }, modifier = Modifier.offset(x = (-16).dp)) }
+        workStatus?.let { ws -> item { com.example.ui.screens.slots.ShiftDashboardCard(ws, slotNow, onOpen = { showSlots = true }) } }
         incentive?.let { inc -> item { IncentiveCard(inc, onOpen = { showIncentive = true }) } }
         helperInvite?.let { st -> item { HelperInviteCard(st, onRequest = { viewModel.requestHelperJoin() }) } }
         cashStatus?.takeIf { it.blocked }?.let { status ->
@@ -317,8 +334,11 @@ fun DashboardScreen(
                         Switch(
                             checked = isOnline,
                             onCheckedChange = { targetOnline ->
+                                val runningSlot = workStatus?.activeShift?.takeIf { it.isRunning(System.currentTimeMillis()) }
                                 if (targetOnline) {
                                     startGoOnline()
+                                } else if (runningSlot != null) {
+                                    confirmOfflineSlot = runningSlot
                                 } else {
                                     viewModel.toggleOffline()
                                 }

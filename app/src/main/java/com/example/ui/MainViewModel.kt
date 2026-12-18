@@ -126,6 +126,80 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val incentive: StateFlow<IncentiveStatus?> = _incentive.asStateFlow()
     fun refreshIncentive() { viewModelScope.launch { repository.getIncentiveStatus().onSuccess { _incentive.value = it.takeIf { s -> s.enabled } } } }
 
+    // ---------------------------------------------------------------- deposit, COD limit, photo rule, slots
+    /** Null until loaded, or when the server does not have these features yet (old behaviour then). */
+    val workStatus: StateFlow<WorkStatus?> = repository.workStatus
+    fun refreshWorkStatus() { viewModelScope.launch { repository.fetchWorkStatus() } }
+
+    /** False only when the city switched proof photos off; unknown = still ask for photos. */
+    val proofPhotosRequired: StateFlow<Boolean> = repository.workStatus
+        .map { it?.requireProofPhotos != false }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    private val _shiftBoard = MutableStateFlow<ShiftBoard?>(null)
+    val shiftBoard: StateFlow<ShiftBoard?> = _shiftBoard.asStateFlow()
+    private val _shiftBoardError = MutableStateFlow<String?>(null)
+    val shiftBoardError: StateFlow<String?> = _shiftBoardError.asStateFlow()
+    private val _shiftBusy = MutableStateFlow<String?>(null)
+    /** Slot / booking id being booked or cancelled right now (its button shows a spinner). */
+    val shiftBusy: StateFlow<String?> = _shiftBusy.asStateFlow()
+
+    fun refreshShiftBoard() {
+        viewModelScope.launch {
+            repository.getShiftBoard()
+                .onSuccess { _shiftBoard.value = it; _shiftBoardError.value = null }
+                .onFailure { _shiftBoardError.value = it.message ?: "Could not load slots" }
+        }
+    }
+
+    fun bookShift(offer: ShiftOffer) {
+        if (_shiftBusy.value != null) return
+        viewModelScope.launch {
+            _shiftBusy.value = offer.slotId + offer.date
+            val res = repository.bookShift(offer.slotId, offer.date)
+            res.onSuccess {
+                com.example.util.AppFeedback.confirm()
+                showMessage("Booked: ${offer.name}, ${com.example.util.SlotFormat.dayLabel(offer.date)} ${com.example.util.SlotFormat.time12(offer.startTime)}. Be online on time.")
+            }.onFailure { showMessage(it.message ?: "Could not book this slot") }
+            repository.getShiftBoard().onSuccess { _shiftBoard.value = it }
+            repository.fetchWorkStatus()
+            _shiftBusy.value = null
+        }
+    }
+
+    fun cancelShift(booking: ShiftBooking) {
+        if (_shiftBusy.value != null) return
+        viewModelScope.launch {
+            _shiftBusy.value = booking.id
+            val res = repository.cancelShift(booking.id)
+            res.onSuccess { status ->
+                showMessage(
+                    if (status == "late_cancelled" && booking.penaltyAmount > 0) "Slot cancelled. Penalty ₹${com.example.util.SlotFormat.rupees(booking.penaltyAmount)} was cut from your wallet."
+                    else "Slot cancelled. No penalty."
+                )
+            }.onFailure { showMessage(it.message ?: "Could not cancel this slot") }
+            repository.getShiftBoard().onSuccess { _shiftBoard.value = it }
+            repository.fetchWorkStatus()
+            if (res.isSuccess) repository.fetchEarnings()
+            _shiftBusy.value = null
+        }
+    }
+
+    /** Starts the online UPI payment of the security deposit; [open] shows Razorpay Checkout. */
+    fun payDeposit(open: (CashPayOrder, String?) -> Unit) {
+        if (_isActionLoading.value) return
+        viewModelScope.launch {
+            _isActionLoading.value = true
+            // No amount: the server takes the deposit amount of the city (partner_cash_pay_prepare).
+            val res = repository.createCashPayment(null)
+            _isActionLoading.value = false
+            res.onSuccess {
+                pendingCashPaymentId = it.paymentId
+                open(it, prefs.userPhone)
+            }.onFailure { showMessage(it.message ?: "Could not start the payment") }
+        }
+    }
+
     /** Invitation to join as helper: null = nothing to show; else the request status ("none" = never asked). */
     private val _helperInvite = MutableStateFlow<String?>(null)
     val helperInvite: StateFlow<String?> = _helperInvite.asStateFlow()
@@ -1202,7 +1276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val res = repository.markPickedUp(assignmentId, photoUrl)
             _isActionLoading.value = false
             res.onSuccess {
-                _selectedAssignmentForDetail.update { it?.copy(status = "picked_up", pickupPhotoUrl = photoUrl) }
+                _selectedAssignmentForDetail.update { it?.copy(status = "picked_up", pickupPhotoUrl = photoUrl.ifBlank { it.pickupPhotoUrl }) }
                 // Multi-shop trip: open the NEXT shop's own pickup page straight away (one shop at a time, nothing combined).
                 val cur = assignments.value.find { it.id == assignmentId } ?: _selectedAssignmentForDetail.value
                 val loc = currentLocation.value

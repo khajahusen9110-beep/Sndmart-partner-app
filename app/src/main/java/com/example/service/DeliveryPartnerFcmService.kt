@@ -58,6 +58,9 @@ open class DeliveryPartnerFcmService : FirebaseMessagingService() {
             showInfoNotification(title, body, data["image_url"], opensHelper = data["type"].orEmpty().startsWith("helper_"), openScreen = when {
                 data["type"].orEmpty().startsWith("incentive_") -> "incentives"
                 data["type"].orEmpty().startsWith("wallet_") -> "earnings"
+                data["type"].orEmpty().startsWith("shift_") -> "slots"
+                data["type"].orEmpty().startsWith("cash_") -> "earnings"
+                data["type"].orEmpty().startsWith("deposit_") -> "home"
                 else -> null
             })
             repo.addNotification(title, body, "info")
