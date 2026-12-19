@@ -62,7 +62,6 @@ private val IndigoSoft = Color(0xFFE0E7FF)
 @Composable
 private fun WeeklyCardPart(w: WeeklyIncentive) {
     val next = w.slabs.firstOrNull { !it.reached }
-    val prevBonus = w.slabs.lastOrNull { it.reached }?.bonus ?: 0.0
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.EmojiEvents, null, tint = Indigo, modifier = Modifier.size(20.dp))
@@ -72,7 +71,7 @@ private fun WeeklyCardPart(w: WeeklyIncentive) {
         }
         if (next != null) {
             LinearProgressIndicator(progress = { (w.deliveries.toFloat() / next.minDeliveries).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = Indigo, trackColor = Color.White)
-            Text("${w.deliveries} of ${next.minDeliveries} orders · ${next.minDeliveries - w.deliveries} more to earn ${money(next.bonus - prevBonus)} more", fontSize = 12.sp, color = Slate)
+            Text("${w.deliveries} of ${next.minDeliveries} orders · ${next.minDeliveries - w.deliveries} more to earn +${money(next.amount)}", fontSize = 12.sp, color = Slate)
         } else if (w.slabs.isNotEmpty()) Text("All of this week's targets done 🎉", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Green)
     }
 }
@@ -92,9 +91,8 @@ fun IncentiveCard(s: IncentiveStatus, onOpen: () -> Unit) {
             }
             s.currentPeak?.let { Text("⚡ Peak now: +${money(it.extra)} per order till ${it.endsAt}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC2410C)) }
             if (next != null) {
-                val prevBonus = s.slabs.lastOrNull { it.reached }?.bonus ?: 0.0
                 LinearProgressIndicator(progress = { (s.todayDeliveries.toFloat() / next.minDeliveries).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = Amber, trackColor = Color.White)
-                Text("${s.todayDeliveries} of ${next.minDeliveries} orders · ${next.minDeliveries - s.todayDeliveries} more to earn ${money(next.bonus - prevBonus)} more", fontSize = 12.sp, color = Slate)
+                Text("${s.todayDeliveries} of ${next.minDeliveries} orders · ${next.minDeliveries - s.todayDeliveries} more to earn +${money(next.amount)}", fontSize = 12.sp, color = Slate)
             } else if (s.slabs.isNotEmpty()) Text("All of today's targets done 🎉", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Green)
             else if (s.currentPeak == null) Text("Tap to see today's offers", fontSize = 12.sp, color = Slate)
           }
@@ -108,129 +106,134 @@ fun IncentiveCard(s: IncentiveStatus, onOpen: () -> Unit) {
 @Composable
 fun IncentiveDialog(s: IncentiveStatus, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFFFFFBEB)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                    Text("Incentives", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+        IncentiveScreenContent(s, onClose)
+    }
+}
+
+/** What the full screen shows; kept outside the dialog so previews can draw it. */
+@Composable
+internal fun IncentiveScreenContent(s: IncentiveStatus, onClose: () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFFFFFBEB)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                Text("Incentives", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+            }
+            var left by remember { mutableStateOf(untilMidnight()) }
+            var leftWeek by remember { mutableStateOf(untilNextWeek()) }
+            LaunchedEffect(Unit) { while (true) { left = untilMidnight(); leftWeek = untilNextWeek(); delay(30_000) } }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (s.dailyEnabled) {
+                // earned today
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFFF59E0B), Color(0xFFEA580C)))).padding(20.dp)) {
+                    Column {
+                        Text("Earned today", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                        Text(money(s.earnedToday), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black)
+                        Text("Daily bonus ${money(s.dailyToday)} · Peak ${money(s.peakToday)}", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.2f)) {
+                            Text("Targets reset in $left (12:00 AM)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                        }
+                    }
                 }
-                var left by remember { mutableStateOf(untilMidnight()) }
-                var leftWeek by remember { mutableStateOf(untilNextWeek()) }
-                LaunchedEffect(Unit) { while (true) { left = untilMidnight(); leftWeek = untilNextWeek(); delay(30_000) } }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (s.dailyEnabled) {
-                    // earned today
-                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFFF59E0B), Color(0xFFEA580C)))).padding(20.dp)) {
+
+                // peak hour banner
+                when {
+                    s.currentPeak != null -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFEDD5)).border(1.dp, Color(0xFFFB923C), RoundedCornerShape(16.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Bolt, null, tint = Color(0xFFEA580C), modifier = Modifier.size(30.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column {
-                            Text("Earned today", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
-                            Text(money(s.earnedToday), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black)
-                            Text("Daily bonus ${money(s.dailyToday)} · Peak ${money(s.peakToday)}", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.2f)) {
-                                Text("Targets reset in $left (12:00 AM)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                            }
+                            Text("${s.currentPeak.name} is on!", fontWeight = FontWeight.ExtraBold, color = Color(0xFFC2410C), fontSize = 16.sp)
+                            Text("+${money(s.currentPeak.extra)} on every order till ${s.currentPeak.endsAt}", fontSize = 13.sp)
                         }
                     }
+                    s.nextPeak != null -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).border(1.dp, Color(0xFFFED7AA), RoundedCornerShape(16.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Bolt, null, tint = Amber, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("Next peak: ${s.nextPeak.name}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("${s.nextPeak.startsAt} to ${s.nextPeak.endsAt} · +${money(s.nextPeak.extra)} per order", fontSize = 13.sp, color = Slate)
+                        }
+                    }
+                }
 
-                    // peak hour banner
-                    when {
-                        s.currentPeak != null -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFEDD5)).border(1.dp, Color(0xFFFB923C), RoundedCornerShape(16.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Bolt, null, tint = Color(0xFFEA580C), modifier = Modifier.size(30.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text("${s.currentPeak.name} is on!", fontWeight = FontWeight.ExtraBold, color = Color(0xFFC2410C), fontSize = 16.sp)
-                                Text("+${money(s.currentPeak.extra)} on every order till ${s.currentPeak.endsAt}", fontSize = 13.sp)
+                }
+                if (s.dailyEnabled) {
+                // daily targets
+                if (s.slabs.isNotEmpty()) {
+                    Text("Daily targets", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            val maxN = s.slabs.last().minDeliveries
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text("${s.todayDeliveries}", fontSize = 40.sp, fontWeight = FontWeight.Black, color = AmberDark)
+                                Text("  orders completed today", fontSize = 14.sp, color = Slate, modifier = Modifier.padding(bottom = 8.dp))
                             }
-                        }
-                        s.nextPeak != null -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).border(1.dp, Color(0xFFFED7AA), RoundedCornerShape(16.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Bolt, null, tint = Amber, modifier = Modifier.size(26.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text("Next peak: ${s.nextPeak.name}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                Text("${s.nextPeak.startsAt} to ${s.nextPeak.endsAt} · +${money(s.nextPeak.extra)} per order", fontSize = 13.sp, color = Slate)
-                            }
-                        }
-                    }
-
-                    }
-                    if (s.dailyEnabled) {
-                    // daily targets
-                    if (s.slabs.isNotEmpty()) {
-                        Text("Daily targets", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                val maxN = s.slabs.last().minDeliveries
-                                Row(verticalAlignment = Alignment.Bottom) {
-                                    Text("${s.todayDeliveries}", fontSize = 40.sp, fontWeight = FontWeight.Black, color = AmberDark)
-                                    Text("  orders completed today", fontSize = 14.sp, color = Slate, modifier = Modifier.padding(bottom = 8.dp))
-                                }
-                                LinearProgressIndicator(progress = { (s.todayDeliveries.toFloat() / maxN).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)), color = Amber, trackColor = AmberSoft)
-                                s.slabs.forEachIndexed { i, sl ->
-                                    val prev = s.slabs.getOrNull(i - 1)?.bonus ?: 0.0
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.size(32.dp).clip(CircleShape).background(if (sl.reached) Green else AmberSoft), contentAlignment = Alignment.Center) {
-                                            if (sl.reached) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                            else Text("${sl.minDeliveries}", fontWeight = FontWeight.Bold, color = AmberDark, fontSize = 13.sp)
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text("Complete ${sl.minDeliveries} orders", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                            Text(
-                                                if (sl.reached) "Done · ${money(sl.bonus)} total" else "${sl.minDeliveries - s.todayDeliveries} more orders · earn ${money(sl.bonus - prev)} more",
-                                                fontSize = 12.sp, color = if (sl.reached) Green else Slate
-                                            )
-                                        }
-                                        Text(money(sl.bonus), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = if (sl.reached) Green else AmberDark)
+                            LinearProgressIndicator(progress = { (s.todayDeliveries.toFloat() / maxN).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)), color = Amber, trackColor = AmberSoft)
+                            s.slabs.forEach { sl ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(32.dp).clip(CircleShape).background(if (sl.reached) Green else AmberSoft), contentAlignment = Alignment.Center) {
+                                        if (sl.reached) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                        else Text("${sl.minDeliveries}", fontWeight = FontWeight.Bold, color = AmberDark, fontSize = 13.sp)
                                     }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Complete ${sl.minDeliveries} orders", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                        Text(
+                                            if (sl.reached) "Done · ${money(sl.bonus)} so far today" else "${sl.minDeliveries - s.todayDeliveries} more orders · total then ${money(sl.bonus)}",
+                                            fontSize = 12.sp, color = if (sl.reached) Green else Slate
+                                        )
+                                    }
+                                    Text("+" + money(sl.amount), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = if (sl.reached) Green else AmberDark)
                                 }
-                                Text("Amounts are the total for the day. Unfinished targets end at 12:00 AM and start again tomorrow.", fontSize = 11.sp, color = Slate)
                             }
+                            Text("Every target pays its own amount and they add up: all targets today = ${money(s.slabs.sumOf { it.amount })} on top of your trip pay. Unfinished targets end at 12:00 AM and start again tomorrow.", fontSize = 11.sp, color = Slate)
                         }
                     }
+                }
 
+                }
+                s.weekly?.let { WeeklySection(it, leftWeek) }
+                if (s.dailyEnabled) {
+                // acceptance rate
+                Text("Acceptance rate", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${s.acceptancePct}%", fontSize = 28.sp, fontWeight = FontWeight.Black, color = if (s.acceptanceOk) Green else Color(0xFFDC2626), modifier = Modifier.weight(1f))
+                            Text("Needed: ${s.minAcceptancePct}%", fontSize = 13.sp, color = Slate)
+                        }
+                        LinearProgressIndicator(progress = { s.acceptancePct / 100f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = if (s.acceptanceOk) Green else Color(0xFFDC2626), trackColor = Color(0xFFE2E8F0))
+                        Text(
+                            if (s.acceptanceOk) "Good. You are eligible for the daily bonus. (Last 7 days, ${s.acceptanceOffers} offers)"
+                            else "Below ${s.minAcceptancePct}%: the daily bonus is paused. Accept more orders to get it back. (Last 7 days)",
+                            fontSize = 12.sp, color = Slate
+                        )
                     }
-                    s.weekly?.let { WeeklySection(it, leftWeek) }
-                    if (s.dailyEnabled) {
-                    // acceptance rate
-                    Text("Acceptance rate", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                }
+
+                // last 7 days
+                if (s.week.isNotEmpty()) {
+                    Text("Last 7 days", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
                     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${s.acceptancePct}%", fontSize = 28.sp, fontWeight = FontWeight.Black, color = if (s.acceptanceOk) Green else Color(0xFFDC2626), modifier = Modifier.weight(1f))
-                                Text("Needed: ${s.minAcceptancePct}%", fontSize = 13.sp, color = Slate)
-                            }
-                            LinearProgressIndicator(progress = { s.acceptancePct / 100f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = if (s.acceptanceOk) Green else Color(0xFFDC2626), trackColor = Color(0xFFE2E8F0))
-                            Text(
-                                if (s.acceptanceOk) "Good. You are eligible for the daily bonus. (Last 7 days, ${s.acceptanceOffers} offers)"
-                                else "Below ${s.minAcceptancePct}%: the daily bonus is paused. Accept more orders to get it back. (Last 7 days)",
-                                fontSize = 12.sp, color = Slate
-                            )
-                        }
-                    }
-
-                    // last 7 days
-                    if (s.week.isNotEmpty()) {
-                        Text("Last 7 days", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val maxD = (s.week.maxOfOrNull { it.deliveries } ?: 1).coerceAtLeast(1)
-                                s.week.reversed().forEach { d ->
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(d.day.takeLast(5), fontSize = 12.sp, color = Slate, modifier = Modifier.width(48.dp))
-                                        Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(AmberSoft)) {
-                                            Box(Modifier.fillMaxHeight().fillMaxWidth(d.deliveries.toFloat() / maxD).background(Amber))
-                                        }
-                                        Text("${d.deliveries}", fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
-                                        Text(if (d.incentive > 0) money(d.incentive) else "-", fontSize = 12.sp, color = if (d.incentive > 0) Green else Slate, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.width(54.dp))
+                            val maxD = (s.week.maxOfOrNull { it.deliveries } ?: 1).coerceAtLeast(1)
+                            s.week.reversed().forEach { d ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(d.day.takeLast(5), fontSize = 12.sp, color = Slate, modifier = Modifier.width(48.dp))
+                                    Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(AmberSoft)) {
+                                        Box(Modifier.fillMaxHeight().fillMaxWidth(d.deliveries.toFloat() / maxD).background(Amber))
                                     }
+                                    Text("${d.deliveries}", fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+                                    Text(if (d.incentive > 0) money(d.incentive) else "-", fontSize = 12.sp, color = if (d.incentive > 0) Green else Slate, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.width(54.dp))
                                 }
                             }
                         }
                     }
-                    Text("One incentive per order: if a peak extra and a daily bonus fall on the same order, you get the larger one. The weekly bonus is separate: you can earn it on top of the daily one.", fontSize = 12.sp, color = Slate)
-                    }
-                    Spacer(Modifier.height(12.dp))
                 }
+                Text("One incentive per order: if a peak extra and a daily bonus fall on the same order, you get the larger one and the daily bonus comes with your next order. The weekly bonus is separate: you can earn it on top of the daily one.", fontSize = 12.sp, color = Slate)
+                }
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
@@ -261,8 +264,7 @@ private fun WeeklySection(w: WeeklyIncentive, leftWeek: String) {
                 Text("  orders completed this week", fontSize = 14.sp, color = Slate, modifier = Modifier.padding(bottom = 8.dp))
             }
             LinearProgressIndicator(progress = { (w.deliveries.toFloat() / maxN).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)), color = Indigo, trackColor = IndigoSoft)
-            w.slabs.forEachIndexed { i, sl ->
-                val prev = w.slabs.getOrNull(i - 1)?.bonus ?: 0.0
+            w.slabs.forEach { sl ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(32.dp).clip(CircleShape).background(if (sl.reached) Green else IndigoSoft), contentAlignment = Alignment.Center) {
                         if (sl.reached) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
@@ -272,14 +274,14 @@ private fun WeeklySection(w: WeeklyIncentive, leftWeek: String) {
                     Column(Modifier.weight(1f)) {
                         Text("Complete ${sl.minDeliveries} orders", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Text(
-                            if (sl.reached) "Done · ${money(sl.bonus)} total" else "${sl.minDeliveries - w.deliveries} more orders · earn ${money(sl.bonus - prev)} more",
+                            if (sl.reached) "Done · ${money(sl.bonus)} so far this week" else "${sl.minDeliveries - w.deliveries} more orders · total then ${money(sl.bonus)}",
                             fontSize = 12.sp, color = if (sl.reached) Green else Slate
                         )
                     }
-                    Text(money(sl.bonus), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = if (sl.reached) Green else Indigo)
+                    Text("+" + money(sl.amount), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = if (sl.reached) Green else Indigo)
                 }
             }
-            Text("Amounts are the total for the week. The bonus is added to your wallet automatically when you reach a target. Daily incentives are separate; you earn both.", fontSize = 11.sp, color = Slate)
+            Text("Every target pays its own amount and they add up (all targets = ${money(w.slabs.sumOf { it.amount })}). The bonus is added to your wallet automatically when you reach a target. Daily incentives are separate; you earn both.", fontSize = 11.sp, color = Slate)
         }
     }
     if (w.minActiveDays > 0) {

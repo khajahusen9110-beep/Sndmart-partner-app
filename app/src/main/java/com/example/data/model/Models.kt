@@ -577,7 +577,24 @@ data class HelperSummaryDto(
 
 
 /** Partner incentives for today (read by hand from the server's JSON). */
-data class IncentiveSlab(val minDeliveries: Int, val bonus: Double, val reached: Boolean)
+/**
+ * One target. Targets add up: [amount] is this target's own extra (5 orders = ₹50, 8 = ₹80, 12 = ₹120),
+ * [bonus] is the running total up to it (₹50, ₹130, ₹250).
+ */
+data class IncentiveSlab(val minDeliveries: Int, val bonus: Double, val reached: Boolean, val amount: Double = bonus)
+
+/** The server sends "bonus" (running total) and "amount" (own extra); an older server sends only the total. */
+internal fun incentiveSlabs(a: org.json.JSONArray?): List<IncentiveSlab> {
+    if (a == null) return emptyList()
+    var prev = 0.0
+    return (0 until a.length()).map { i ->
+        val o = a.getJSONObject(i)
+        val total = o.optDouble("bonus", 0.0)
+        val own = if (o.has("amount") && !o.isNull("amount")) o.optDouble("amount", 0.0) else (total - prev).coerceAtLeast(0.0)
+        prev = total
+        IncentiveSlab(o.optInt("min_deliveries"), total, o.optBoolean("reached"), own)
+    }
+}
 data class IncentivePeak(val name: String, val extra: Double, val startsAt: String?, val endsAt: String?)
 data class IncentiveDay(val day: String, val deliveries: Int, val incentive: Double)
 data class WeeklyDay(val day: String, val deliveries: Int)
@@ -622,11 +639,10 @@ data class IncentiveStatus(
             val wk = o.optJSONArray("week")
             val acc = o.optJSONObject("acceptance")
             val wkInc = o.optJSONObject("weekly")?.let { w ->
-                fun slabsOf(a: org.json.JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { i -> a.getJSONObject(i).let { IncentiveSlab(it.optInt("min_deliveries"), it.optDouble("bonus", 0.0), it.optBoolean("reached")) } }
                 val da = w.optJSONArray("days"); val ha = w.optJSONArray("history"); val wa = w.optJSONObject("acceptance")
                 WeeklyIncentive(
                     weekStart = w.optString("week_start"), deliveries = w.optInt("deliveries"), activeDays = w.optInt("active_days"), minActiveDays = w.optInt("min_active_days"),
-                    slabs = slabsOf(w.optJSONArray("slabs")),
+                    slabs = incentiveSlabs(w.optJSONArray("slabs")),
                     days = if (da == null) emptyList() else (0 until da.length()).map { i -> da.getJSONObject(i).let { WeeklyDay(it.optString("day"), it.optInt("deliveries")) } },
                     history = if (ha == null) emptyList() else (0 until ha.length()).map { i -> ha.getJSONObject(i).let { WeeklyHistory(it.optString("week_start"), it.optInt("deliveries"), it.optDouble("earned", 0.0)) } },
                     earnedWeek = w.optDouble("earned_week", 0.0), acceptancePct = wa?.optInt("pct", 100) ?: 100,
@@ -636,7 +652,7 @@ data class IncentiveStatus(
             return IncentiveStatus(
                 enabled = true, dailyEnabled = o.optBoolean("daily_enabled", true), weekly = wkInc,
                 todayDeliveries = o.optInt("today_deliveries"),
-                slabs = if (sl == null) emptyList() else (0 until sl.length()).map { i -> sl.getJSONObject(i).let { IncentiveSlab(it.optInt("min_deliveries"), it.optDouble("bonus", 0.0), it.optBoolean("reached")) } },
+                slabs = incentiveSlabs(sl),
                 earnedToday = o.optDouble("earned_today", 0.0), peakToday = o.optDouble("peak_today", 0.0), dailyToday = o.optDouble("daily_today", 0.0),
                 currentPeak = peak(o.optJSONObject("current_peak")), nextPeak = peak(o.optJSONObject("next_peak")),
                 week = if (wk == null) emptyList() else (0 until wk.length()).map { i -> wk.getJSONObject(i).let { IncentiveDay(it.optString("day"), it.optInt("deliveries"), it.optDouble("incentive", 0.0)) } },
