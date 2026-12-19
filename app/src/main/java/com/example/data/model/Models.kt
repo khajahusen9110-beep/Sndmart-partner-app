@@ -144,7 +144,10 @@ data class DeliveryAssignment(
     val details: DeliveryAssignmentDetails? = null,
     val orders: OrderDbModel? = null,
     val orderItems: List<OrderItem> = emptyList()
-)
+) {
+    /** The order came from the hotel's own website (shown as a "Website order" label; the trip itself is the same). */
+    val isWebsiteOrder: Boolean get() = orders?.channel == "website"
+}
 
 @JsonClass(generateAdapter = true)
 data class OrderDbModel(
@@ -167,6 +170,8 @@ data class OrderDbModel(
     @Json(name = "scheduled_for") val scheduledFor: String? = null,
     @Json(name = "scheduled_until") val scheduledUntil: String? = null,
     @Json(name = "prepare_from") val prepareFrom: String? = null,
+    /** "app" or "website" (the hotel's own website; Sndmart riders deliver those too) */
+    val channel: String? = null,
     val vendors: VendorDbModel? = null,
     @Json(name = "customer_addresses") val customerAddresses: CustomerAddressDbModel? = null,
     val cities: CityDbModel? = null,

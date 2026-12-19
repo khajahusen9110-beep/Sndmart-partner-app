@@ -153,7 +153,7 @@ fun PendingAssignmentCard(
             ) {
                 Column {
                     Text(
-                        text = "Order #${assignment.orderNumber}",
+                        text = "Order #${assignment.orderNumber}" + if (assignment.isWebsiteOrder) " • Website order" else "",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = Slate900

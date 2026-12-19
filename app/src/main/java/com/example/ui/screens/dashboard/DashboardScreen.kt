@@ -560,7 +560,7 @@ fun ActiveAssignmentCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = assignment.orderNumber,
+                        text = assignment.orderNumber + if (assignment.isWebsiteOrder) "  🌐 Website" else "",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
