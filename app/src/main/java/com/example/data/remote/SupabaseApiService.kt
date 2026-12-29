@@ -17,12 +17,6 @@ interface SupabaseApiService {
 
     // Auth endpoints
     @POST("auth/v1/signup")
-    suspend fun signUp(
-        @Header("apikey") apiKey: String,
-        @Body body: Map<String, String>
-    ): Response<ResponseBody>
-
-    @POST("auth/v1/signup")
     suspend fun signUpWithEmail(
         @Header("apikey") apiKey: String,
         @Body body: Map<String, String>
@@ -64,7 +58,7 @@ interface SupabaseApiService {
         @Body body: Map<String, String>
     ): Response<ResponseBody>
 
-    /** Passwordless login code for an existing account (create_user=false). */
+    /** Login code by WhatsApp / SMS; create_user = true also lets a new number in. */
     @POST("auth/v1/otp")
     suspend fun requestLoginOtp(
         @Header("apikey") apiKey: String,
@@ -109,14 +103,6 @@ interface SupabaseApiService {
         @Query("id") idFilter: String,
         @Query("select") select: String = "*"
     ): Response<List<DeliveryPartner>>
-
-    @POST("rest/v1/delivery_partners")
-    suspend fun createDeliveryPartner(
-        @Header("apikey") apiKey: String,
-        @Header("Authorization") bearerToken: String,
-        @Header("Prefer") prefer: String = "return=representation",
-        @Body partnerData: Map<String, @JvmSuppressWildcards Any?>
-    ): Response<ResponseBody>
 
 
     @GET("rest/v1/delivery_assignments")
@@ -259,14 +245,6 @@ interface SupabaseApiService {
         @Query("offset") offset: Int = 0
     ): Response<List<PaymentRequest>>
 
-    @PATCH("rest/v1/profiles")
-    suspend fun updateProfile(
-        @Header("apikey") apiKey: String,
-        @Header("Authorization") bearerToken: String,
-        @Query("id") idFilter: String,
-        @Body body: Map<String, @JvmSuppressWildcards Any?>
-    ): Response<ResponseBody>
-
     @GET("rest/v1/profiles")
     suspend fun getProfile(
         @Header("apikey") apiKey: String,
@@ -302,6 +280,8 @@ interface SupabaseApiService {
         @Header("apikey") apiKey: String,
         @Header("Authorization") bearerToken: String,
         @Query("user_id") userIdFilter: String,
+        // the same number can also be a customer: their order messages do not belong here
+        @Query("user_type") userTypeFilter: String = "eq.delivery_partner",
         @Query("select") select: String = "id,user_id,title,body,data,is_read,created_at",
         @Query("order") order: String = "created_at.desc",
         @Query("limit") limit: Int = 20,
@@ -366,6 +346,19 @@ interface SupabaseApiService {
         @Header("Authorization") bearerToken: String,
         @Body params: Map<String, @JvmSuppressWildcards Any>
     ): Response<ResponseBody>
+
+    // Login and registration
+    @POST("rest/v1/rpc/app_session_start")
+    suspend fun rpcAppSessionStart(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, String>): Response<ResponseBody>
+
+    @POST("rest/v1/rpc/registration_get")
+    suspend fun rpcRegistrationGet(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, @JvmSuppressWildcards Any>): Response<ResponseBody>
+
+    @POST("rest/v1/rpc/registration_save")
+    suspend fun rpcRegistrationSave(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, @JvmSuppressWildcards Any>): Response<ResponseBody>
+
+    @POST("rest/v1/rpc/registration_submit")
+    suspend fun rpcRegistrationSubmit(@Header("apikey") apiKey: String, @Header("Authorization") bearerToken: String, @Body params: Map<String, @JvmSuppressWildcards Any>): Response<ResponseBody>
 
     // Remote control: banners, notices and flags from the City Admin (no app update needed)
     @POST("rest/v1/rpc/get_remote_config")

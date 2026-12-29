@@ -1,14 +1,12 @@
 package com.example.ui.screens.onboarding
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
+import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,751 +17,218 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.data.model.City
+import com.example.data.model.RegistrationForm
+import com.example.data.model.RegistrationUi
 import com.example.ui.MainViewModel
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import com.example.util.ImageUtils
+import com.example.ui.screens.auth.ErrorNote
+import com.example.ui.screens.auth.MainButton
 import com.example.ui.theme.*
-import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
-import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The application of a new delivery partner, in three steps. Every change is saved on the server, so the partner can close the app and go on
+ * later, on this or another phone, with the same number.
+ */
 @Composable
-fun OnboardingScreen(
-    viewModel: MainViewModel
-) {
-    val coroutineScope = rememberCoroutineScope()
-    val context = LocalContext.current
-
+fun OnboardingScreen(viewModel: MainViewModel) {
+    val ui by viewModel.registration.collectAsState()
     val cities by viewModel.cities.collectAsState()
-    var selectedCityId by remember { mutableStateOf("") }
-
-    // Fetch fresh authenticated user UUID from session and reload active cities
-    var authUserId by remember { mutableStateOf<String?>(viewModel.prefs.userId) }
-    LaunchedEffect(Unit) {
-        viewModel.loadCities(forceRefresh = true)
-        val realId = viewModel.getFreshAuthUserId()
-        if (!realId.isNullOrBlank()) {
-            authUserId = realId
-        }
-    }
-
-    // Update selectedCityId when cities load
-    LaunchedEffect(cities) {
-        if (cities.isNotEmpty()) {
-            if (selectedCityId.isBlank() || !cities.any { it.id == selectedCityId }) {
-                selectedCityId = cities.first().id
-            }
-        }
-    }
-
-    var fullName by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf(viewModel.prefs.userPhone ?: "") }
-    LaunchedEffect(viewModel.prefs.userPhone) {
-        val p = viewModel.prefs.userPhone
-        if (!p.isNullOrBlank()) {
-            phone = p
-        }
-    }
-    var selectedVehicleType by remember { mutableStateOf("bike") } // 'bike' | 'scooter' | 'ev' | 'cycle'
-    var vehicleNumber by remember { mutableStateOf("") }
-
-    // Saved relative storage paths under auth.uid() folder
-    var aadharPath by remember { mutableStateOf<String?>(null) }
-    var licencePath by remember { mutableStateOf<String?>(null) }
-    var isUploadingAadhar by remember { mutableStateOf(false) }
-    var isUploadingLicence by remember { mutableStateOf(false) }
-
-    var showAadharDialog by remember { mutableStateOf(false) }
-    var showLicenceDialog by remember { mutableStateOf(false) }
-
-    val isActionLoading by viewModel.isActionLoading.collectAsState()
-
-    // Helper to generate sample KYC document bytes for test / verification
-    fun generateSampleDocBytes(docName: String): ByteArray {
-        val bitmap = Bitmap.createBitmap(720, 460, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(android.graphics.Color.WHITE)
-        val paint = Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.parseColor("#064E3B")
-            textSize = 28f
-        }
-        canvas.drawText("SNDMART PARTNER KYC VERIFICATION", 36f, 70f, paint)
-        paint.color = android.graphics.Color.parseColor("#059669")
-        paint.textSize = 24f
-        canvas.drawText("DOCUMENT: $docName", 36f, 130f, paint)
-        paint.color = android.graphics.Color.DKGRAY
-        paint.textSize = 18f
-        canvas.drawText("User ID: ${authUserId ?: "auth.uid()"}", 36f, 190f, paint)
-        canvas.drawText("Timestamp: ${Date()}", 36f, 230f, paint)
-        paint.color = android.graphics.Color.GRAY
-        paint.textSize = 16f
-        canvas.drawText("Storage: delivery-partner-kyc-documents", 36f, 280f, paint)
-        val output = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)
-        return output.toByteArray()
-    }
-
-    // Android Photo Picker for Aadhaar Card
-    val aadharPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            coroutineScope.launch {
-                isUploadingAadhar = true
-                try {
-                    // Re-encode as a resized JPEG off the main thread: picked photos can be
-                    // 10+ MB and HEIC/PNG, while the upload is stored as image/jpeg.
-                    val bytes = withContext(Dispatchers.IO) {
-                        ImageUtils.compressAndResizeUri(context, uri, maxDimension = 2000)
-                    }
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        val result = viewModel.uploadKycDocument("aadhar", bytes)
-                        result.onSuccess { path ->
-                            aadharPath = path
-                            viewModel.showMessage("Aadhaar Card uploaded successfully!")
-                        }.onFailure { err ->
-                            viewModel.showMessage("KYC upload error: ${err.message}")
-                        }
-                    } else {
-                        viewModel.showMessage("Failed to read image file from device")
-                    }
-                } catch (e: Exception) {
-                    viewModel.showMessage("KYC upload error: ${e.message}")
-                } finally {
-                    isUploadingAadhar = false
-                }
-            }
-        }
-    }
-
-    // Android Photo Picker for Driving Licence
-    val licencePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            coroutineScope.launch {
-                isUploadingLicence = true
-                try {
-                    // Re-encode as a resized JPEG off the main thread: picked photos can be
-                    // 10+ MB and HEIC/PNG, while the upload is stored as image/jpeg.
-                    val bytes = withContext(Dispatchers.IO) {
-                        ImageUtils.compressAndResizeUri(context, uri, maxDimension = 2000)
-                    }
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        val result = viewModel.uploadKycDocument("license", bytes)
-                        result.onSuccess { path ->
-                            licencePath = path
-                            viewModel.showMessage("Driving Licence uploaded successfully!")
-                        }.onFailure { err ->
-                            viewModel.showMessage("KYC upload error: ${err.message}")
-                        }
-                    } else {
-                        viewModel.showMessage("Failed to read image file from device")
-                    }
-                } catch (e: Exception) {
-                    viewModel.showMessage("KYC upload error: ${e.message}")
-                } finally {
-                    isUploadingLicence = false
-                }
-            }
-        }
-    }
-
-    if (showAadharDialog) {
-        AlertDialog(
-            onDismissRequest = { showAadharDialog = false },
-            title = { Text("Upload Aadhaar Card Photo") },
-            text = {
-                Column {
-                    Text("Select how you would like to provide your Aadhaar Card photo:")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Destination: delivery-partner-kyc-documents/${authUserId ?: "auth.uid()"}/",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showAadharDialog = false
-                        aadharPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }
-                ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Select from Photos")
-                }
-            },
-            // Generated sample documents are only for debug builds / emulators.
-            dismissButton = {
-                if (BuildConfig.DEBUG) OutlinedButton(
-                    onClick = {
-                        showAadharDialog = false
-                        coroutineScope.launch {
-                            isUploadingAadhar = true
-                            try {
-                                val bytes = generateSampleDocBytes("Aadhaar Card Photo")
-                                val result = viewModel.uploadKycDocument("aadhar", bytes)
-                                result.onSuccess { path ->
-                                    aadharPath = path
-                                    viewModel.showMessage("Aadhaar Card uploaded to storage!")
-                                }.onFailure { err ->
-                                    viewModel.showMessage("KYC upload error: ${err.message}")
-                                }
-                            } catch (e: Exception) {
-                                viewModel.showMessage("KYC upload error: ${e.message}")
-                            } finally {
-                                isUploadingAadhar = false
-                            }
-                        }
-                    }
-                ) {
-                    Text("Use Sample Photo")
-                }
-            }
-        )
-    }
-
-    if (showLicenceDialog) {
-        AlertDialog(
-            onDismissRequest = { showLicenceDialog = false },
-            title = { Text("Upload Driving Licence") },
-            text = {
-                Column {
-                    Text("Select how you would like to provide your Driving Licence photo:")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Destination: delivery-partner-kyc-documents/${authUserId ?: "auth.uid()"}/",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showLicenceDialog = false
-                        licencePicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }
-                ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Select from Photos")
-                }
-            },
-            dismissButton = {
-                if (BuildConfig.DEBUG) OutlinedButton(
-                    onClick = {
-                        showLicenceDialog = false
-                        coroutineScope.launch {
-                            isUploadingLicence = true
-                            try {
-                                val bytes = generateSampleDocBytes("Driving Licence DL")
-                                val result = viewModel.uploadKycDocument("license", bytes)
-                                result.onSuccess { path ->
-                                    licencePath = path
-                                    viewModel.showMessage("Driving Licence uploaded to storage!")
-                                }.onFailure { err ->
-                                    viewModel.showMessage("KYC upload error: ${err.message}")
-                                }
-                            } catch (e: Exception) {
-                                viewModel.showMessage("KYC upload error: ${e.message}")
-                            } finally {
-                                isUploadingLicence = false
-                            }
-                        }
-                    }
-                ) {
-                    Text("Use Sample Photo")
-                }
-            }
-        )
-    }
-
-    val vehicleOptions = listOf(
-        Pair("bike", "Motorcycle (Bike)"),
-        Pair("scooter", "Scooter"),
-        Pair("ev", "Electric Vehicle (EV)"),
-        Pair("cycle", "Bicycle")
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.saveRegistration() }
+    // Sndmart works in one city: nothing to choose
+    LaunchedEffect(cities, ui.loading) { if (!ui.loading && ui.loadError == null && viewModel.registrationForm.cityId == null) cities.singleOrNull()?.let { c -> viewModel.changeRegistration { it.copy(cityId = c.id) } } }
+    RegistrationContent(
+        ui, viewModel.registrationForm, viewModel.registrationStep, cities,
+        onChange = { viewModel.changeRegistration(it) }, onStep = { viewModel.goToRegistrationStep(it) },
+        onPhoto = { aadhaar, uri -> viewModel.uploadRegistrationPhoto(aadhaar, uri) },
+        onSubmit = { viewModel.submitRegistration() }, onLater = { viewModel.leaveRegistration() },
+        onRetry = { viewModel.loadRegistration() }, onReloadCities = { viewModel.loadCities(forceRefresh = true) }, onLogout = { viewModel.signOut() }
     )
+}
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Partner Onboarding",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = { viewModel.signOut() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp)
-        ) {
-            // Header Info Banner
-            Surface(
-                color = EmeraldContainer,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AssignmentInd,
-                        contentDescription = null,
-                        tint = EmeraldOnContainer,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Partner KYC & Onboarding",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldOnContainer
-                            )
-                        )
-                        Text(
-                            text = "Complete your verification to receive high-earning quick-commerce delivery orders.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EmeraldOnContainer.copy(alpha = 0.85f)
-                        )
-                    }
-                }
+@Composable
+fun RegistrationContent(
+    ui: RegistrationUi, form: RegistrationForm, step: Int, cities: List<City>,
+    onChange: ((RegistrationForm) -> RegistrationForm) -> Unit, onStep: (Int) -> Unit, onPhoto: (aadhaar: Boolean, uri: Uri) -> Unit,
+    onSubmit: () -> Unit, onLater: () -> Unit, onRetry: () -> Unit, onReloadCities: () -> Unit, onLogout: () -> Unit
+) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { inner ->
+        when {
+            ui.loading -> Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = EmeraldPrimary) }
+            ui.loadError != null -> Column(Modifier.fillMaxSize().padding(inner).padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.CloudOff, contentDescription = null, tint = Slate400, modifier = Modifier.size(56.dp))
+                Text(ui.loadError, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 18.dp))
+                MainButton("Try again", false) { onRetry() }
+                TextButton(onClick = onLogout) { Text("Log out", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Personal Info Section
-            Text(
-                text = "1. Personal Information",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedTextField(
-                value = fullName,
-                onValueChange = { fullName = it },
-                label = { Text("Full Name (as per Govt ID)") },
-                placeholder = { Text("e.g. Ramesh Kumar") },
-                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("onboarding_name_input"),
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = phone,
-                onValueChange = { phone = it },
-                label = { Text("Contact Phone Number") },
-                placeholder = { Text("+91 9876543210") },
-                leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("onboarding_phone_input"),
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // City Selection (From cities table)
-            Text(
-                text = "Operating Delivery City (from Sndmart network):",
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-
-            if (cities.isEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(vertical = 4.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = EmeraldPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Loading active operating cities...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    cities.forEach { city ->
-                        val isCitySelected = selectedCityId == city.id
-                        FilterChip(
-                            selected = isCitySelected,
-                            onClick = { selectedCityId = city.id },
-                            label = { Text(city.name) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.LocationCity,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EmeraldPrimary,
-                                selectedLabelColor = Color.White
-                            )
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Vehicle Section
-            Text(
-                text = "2. Vehicle Details",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "Select Vehicle Type ('bike' | 'scooter' | 'ev' | 'cycle'):",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Vehicle selection chips
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                vehicleOptions.forEach { (code, label) ->
-                    val isSelected = selectedVehicleType == code
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { selectedVehicleType = code },
-                        label = { Text(label) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (code == "cycle") Icons.Default.PedalBike else Icons.Default.TwoWheeler,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = EmeraldPrimary,
-                            selectedLabelColor = Color.White
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (selectedVehicleType != "cycle") {
-                OutlinedTextField(
-                    value = vehicleNumber,
-                    onValueChange = { vehicleNumber = it.uppercase() },
-                    label = { Text("Vehicle Registration No. (e.g. KA-01-AB-1234)") },
-                    leadingIcon = { Icon(Icons.Default.DirectionsCar, contentDescription = null) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("onboarding_vehicle_no_input"),
-                    shape = RoundedCornerShape(12.dp)
-                )
-            } else {
-                Surface(
-                    color = EmeraldContainer.copy(alpha = 0.4f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Bicycle delivery selected — registration plate number is not required.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EmeraldOnContainer,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // KYC Documents Upload Section
-            Text(
-                text = "3. KYC Document Verification",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            DocumentUploadCard(
-                title = "Aadhaar Card Photo (Front)",
-                targetBucket = "delivery-partner-kyc-documents",
-                authUserId = authUserId,
-                savedPath = aadharPath,
-                isUploading = isUploadingAadhar,
-                onUploadClick = { showAadharDialog = true }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (selectedVehicleType == "cycle") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = EmeraldContainer),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldPrimary)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Driving Licence exempt: Not required for bicycle delivery partners.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EmeraldOnContainer
-                        )
-                    }
-                }
-            } else {
-                DocumentUploadCard(
-                    title = "Driving Licence (DL)",
-                    targetBucket = "delivery-partner-kyc-documents",
-                    authUserId = authUserId,
-                    savedPath = licencePath,
-                    isUploading = isUploadingLicence,
-                    onUploadClick = { showLicenceDialog = true }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = {
-                    if (fullName.isBlank()) {
-                        viewModel.showMessage("Please enter your full name")
-                        return@Button
-                    }
-                    if (phone.isBlank()) {
-                        viewModel.showMessage("Please enter your phone number")
-                        return@Button
-                    }
-                    val effectiveCityId = if (selectedCityId.isNotBlank() && selectedCityId != "c1111111-1111-1111-1111-111111111111") {
-                        selectedCityId
-                    } else {
-                        cities.firstOrNull()?.id ?: ""
-                    }
-                    if (effectiveCityId.isBlank()) {
-                        viewModel.showMessage("Please wait for operating delivery cities to load, or select a city")
-                        return@Button
-                    }
-                    if (selectedVehicleType != "cycle" && vehicleNumber.isBlank()) {
-                        viewModel.showMessage("Please enter your vehicle registration number")
-                        return@Button
-                    }
-                    if (aadharPath.isNullOrBlank()) {
-                        viewModel.showMessage("Please upload your Aadhaar Card photo")
-                        return@Button
-                    }
-                    if (selectedVehicleType != "cycle" && licencePath.isNullOrBlank()) {
-                        viewModel.showMessage("Please upload your Driving Licence")
-                        return@Button
-                    }
-
-                    val finalVehicleNumber = if (selectedVehicleType == "cycle" && vehicleNumber.isBlank()) {
-                        "CYCLE"
-                    } else {
-                        vehicleNumber.trim().uppercase()
-                    }
-
-                    val finalLicence = if (selectedVehicleType == "cycle") {
-                        licencePath ?: "cycle_exempt"
-                    } else {
-                        licencePath!!
-                    }
-
-                    viewModel.submitOnboarding(
-                        name = fullName.trim(),
-                        phone = phone.trim(),
-                        vehicleType = selectedVehicleType,
-                        vehicleNumber = finalVehicleNumber,
-                        cityId = effectiveCityId,
-                        aadharUrl = aadharPath!!,
-                        licenceUrl = finalLicence
-                    )
-                },
-                enabled = !isActionLoading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("submit_onboarding_button"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
-            ) {
-                if (isActionLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = Color.White,
-                        strokeWidth = 2.5.dp
-                    )
-                } else {
-                    Icon(Icons.Default.Send, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("SUBMIT KYC APPLICATION", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
+            else -> Form(ui, form, step, cities, onChange, onStep, onPhoto, onSubmit, onLater, onReloadCities, Modifier.padding(inner))
         }
     }
 }
 
 @Composable
-fun DocumentUploadCard(
-    title: String,
-    targetBucket: String = "delivery-partner-kyc-documents",
-    authUserId: String?,
-    savedPath: String?,
-    isUploading: Boolean,
-    onUploadClick: () -> Unit
+private fun Form(
+    ui: RegistrationUi, form: RegistrationForm, step: Int, cities: List<City>,
+    onChange: ((RegistrationForm) -> RegistrationForm) -> Unit, onStep: (Int) -> Unit, onPhoto: (Boolean, Uri) -> Unit,
+    onSubmit: () -> Unit, onLater: () -> Unit, onReloadCities: () -> Unit, modifier: Modifier
 ) {
-    val isUploaded = !savedPath.isNullOrBlank()
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !isUploading) { onUploadClick() },
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isUploaded) EmeraldContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface
-        ),
-        border = if (isUploaded) ButtonDefaults.outlinedButtonBorder.copy(
-            brush = androidx.compose.ui.graphics.SolidColor(EmeraldPrimary)
-        ) else null
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isUploaded) EmeraldPrimary else MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isUploading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (isUploaded) Icons.Default.Check else Icons.Default.CameraAlt,
-                            contentDescription = null,
-                            tint = if (isUploaded) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    if (isUploading) {
-                        Text(
-                            text = "Uploading to $targetBucket...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    } else if (isUploaded) {
-                        Text(
-                            text = "Saved to: $targetBucket/$savedPath ✓",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = EmeraldOnContainer
-                        )
-                    } else {
-                        val folderName = authUserId ?: "auth.uid()"
-                        Text(
-                            text = "Uploads to: $targetBucket/$folderName/",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
-            }
+    val focus = LocalFocusManager.current
+    val scroll = rememberScrollState()
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(step) { scroll.scrollTo(0) }
+    // also after a photo arrived: that change does not come from this screen
+    LaunchedEffect(step, form) { problem = null }
+    fun edit(f: (RegistrationForm) -> RegistrationForm) { problem = null; onChange(f) }
+    fun go(to: Int) { focus.clearFocus(); onStep(to) }
+    fun back() { if (step > 1) go(step - 1) else onLater() }
+    BackHandler { back() }
+    val pickAadhaar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { uri -> onPhoto(true, uri) } }
+    val pickLicence = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { uri -> onPhoto(false, uri) } }
+    val image = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
 
-            OutlinedButton(
-                onClick = onUploadClick,
-                enabled = !isUploading,
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = if (isUploading) "..." else if (isUploaded) "Replace" else "Upload",
-                    fontSize = 12.sp
-                )
+    Column(modifier.fillMaxSize().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 14.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            Column(Modifier.weight(1f)) {
+                Text(if (ui.status == "draft") "Become a delivery partner" else "Correct your application", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(listOfNotNull("Step $step of ${RegistrationForm.STEPS}", ui.phone).joinToString(" · "), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            SavedMark(ui.save)
+        }
+        Steps(step, form, ::go)
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            when {
+                ui.status == "rejected" -> Note("Sent back by Sndmart: ${ui.reason ?: "please check your details and photos."}", AmberContainer, AmberOnContainer)
+                ui.otherLogin != null -> Note("A partner with this contact number is already there. They log in with the number ending in ${ui.otherLogin}. If that is you, log out and use that number.", AmberContainer, AmberOnContainer)
+                ui.resumed -> Note("Welcome back. Your answers are saved, go on from here.", EmeraldContainer, EmeraldOnContainer)
+            }
+            when (step) {
+                1 -> Section("About you") {
+                    OutlinedTextField(value = form.name, onValueChange = { v -> edit { it.copy(name = v.take(80)) } }, label = { Text("Full name, as on your Aadhaar card") }, singleLine = true, shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words), modifier = Modifier.fillMaxWidth().testTag("onboarding_name_input"))
+                    Text("Where do you want to deliver?", fontWeight = FontWeight.SemiBold)
+                    if (cities.isEmpty()) TextButton(onClick = onReloadCities) { Text("Load the cities", color = EmeraldPrimary) }
+                    cities.forEach { c -> Choice(c.name, Icons.Default.LocationCity, form.cityId == c.id) { edit { it.copy(cityId = c.id) } } }
+                }
+                2 -> Section("Your vehicle") {
+                    RegistrationForm.VEHICLES.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEach { (id, label) -> Choice(label, if (id == "cycle") Icons.Default.PedalBike else if (id == "ev") Icons.Default.ElectricBike else Icons.Default.TwoWheeler, form.vehicleType == id, Modifier.weight(1f)) { edit { it.copy(vehicleType = id) } } }
+                        }
+                    }
+                    if (form.isCycle) Text("A bicycle needs no number and no driving licence.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (form.vehicleType != null) OutlinedTextField(value = form.vehicleNumber, onValueChange = { v -> edit { it.copy(vehicleNumber = v.uppercase().take(16)) } }, label = { Text("Vehicle number") }, placeholder = { Text("KA36AB1234") },
+                        singleLine = true, shape = RoundedCornerShape(12.dp), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), modifier = Modifier.fillMaxWidth().testTag("onboarding_vehicle_no_input"))
+                }
+                else -> {
+                    Section("Photos of your documents") {
+                        Text("Only the Sndmart team sees them. Take the photo in good light so that every word can be read.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        DocumentRow("Aadhaar card", Icons.Default.Badge, form.aadhaarPath != null, ui.uploadingAadhaar, ui.aadhaarError) { pickAadhaar.launch(image) }
+                        if (!form.isCycle) DocumentRow("Driving licence", Icons.Default.CreditCard, form.licencePath != null, ui.uploadingLicence, ui.licenceError) { pickLicence.launch(image) }
+                    }
+                    Section("Please check once more") {
+                        CheckLine("Name", form.name) { go(1) }
+                        CheckLine("City", cities.firstOrNull { it.id == form.cityId }?.name.orEmpty()) { go(1) }
+                        CheckLine("Vehicle", RegistrationForm.VEHICLES.firstOrNull { it.first == form.vehicleType }?.second.orEmpty()) { go(2) }
+                        if (!form.isCycle) CheckLine("Number", form.vehicleNumber) { go(2) }
+                    }
+                }
+            }
+            (problem ?: ui.error)?.let { ErrorNote(it) }
+            if (step < RegistrationForm.STEPS) MainButton("Next", false, tag = "onboarding_next") { val p = form.problem(step); if (p != null) problem = p else go(step + 1) }
+            else MainButton(if (ui.status == "draft") "Send application" else "Send again", ui.submitting, !ui.uploadingAadhaar && !ui.uploadingLicence, "submit_kyc_button") {
+                val open = (1..RegistrationForm.STEPS).firstOrNull { form.problem(it) != null }
+                when (open) { null -> { problem = null; onSubmit() }; step -> problem = form.problem(step); else -> go(open) }
+            }
+            TextButton(onClick = onLater, enabled = !ui.submitting, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (ui.status == "draft") "Save and finish later" else "Back", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun Steps(step: Int, form: RegistrationForm, go: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("About you", "Vehicle", "Documents").forEachIndexed { i, label ->
+            val n = i + 1
+            val done = form.problem(n) == null
+            Column(Modifier.weight(1f).clickable(enabled = n < step || (1 until n).all { form.problem(it) == null }) { go(n) }) {
+                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(if (n == step) EmeraldPrimary else if (done) EmeraldPrimary.copy(alpha = 0.45f) else Slate200))
+                Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (done) Icon(Icons.Default.CheckCircle, contentDescription = "Complete", tint = EmeraldPrimary, modifier = Modifier.size(14.dp).padding(end = 2.dp))
+                    Text(label, fontSize = 12.sp, fontWeight = if (n == step) FontWeight.Bold else FontWeight.Medium, color = if (n == step) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedMark(save: String) {
+    val (label, color) = when (save) { "saving" -> "Saving…" to Slate400; "saved" -> "Saved" to EmeraldPrimary; "failed" -> "Not saved yet" to Color(0xFFB45309); else -> return }
+    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color)
+}
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp); content() }
+    }
+}
+
+@Composable
+private fun Note(text: String, back: Color, color: Color) {
+    Surface(shape = RoundedCornerShape(14.dp), color = back, modifier = Modifier.fillMaxWidth()) { Text(text, color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(12.dp)) }
+}
+
+@Composable
+private fun Choice(label: String, icon: ImageVector, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp), color = if (on) EmeraldContainer else MaterialTheme.colorScheme.surface, border = BorderStroke(if (on) 2.dp else 1.dp, if (on) EmeraldPrimary else Slate200), modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = if (on) EmeraldPrimary else Slate600, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
+            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = if (on) EmeraldOnContainer else MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun CheckLine(label: String, value: String, onEdit: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onEdit), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(80.dp))
+        Text(value.ifBlank { "Missing" }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (value.isBlank()) StatusRejectedRed else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Icon(Icons.Default.Edit, contentDescription = "Change $label", tint = Slate400, modifier = Modifier.size(16.dp))
+    }
+}
+
+/** One document: not there yet, on its way, or uploaded (also when it was uploaded days ago). */
+@Composable
+private fun DocumentRow(title: String, icon: ImageVector, uploaded: Boolean, uploading: Boolean, error: String?, onPick: () -> Unit) {
+    val color = if (uploaded) EmeraldPrimary else if (error != null) Color(0xFFB91C1C) else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(shape = RoundedCornerShape(12.dp), color = if (uploaded) EmeraldContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, if (uploaded) EmeraldPrimary.copy(alpha = 0.4f) else Slate200),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = !uploading, onClick = onPick)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (uploading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp, color = EmeraldPrimary) else Icon(if (uploaded) Icons.Default.CheckCircle else icon, contentDescription = null, tint = color)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(if (uploading) "Uploading…" else error ?: if (uploaded) "Uploaded" else "Not uploaded yet", fontSize = 13.sp, color = color)
+            }
+            Text(if (uploading) "" else if (uploaded) "Change" else if (error != null) "Try again" else "Choose photo", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = EmeraldPrimary)
         }
     }
 }

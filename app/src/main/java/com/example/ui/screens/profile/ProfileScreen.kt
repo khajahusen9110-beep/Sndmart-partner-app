@@ -115,7 +115,7 @@ fun ProfileScreen(
                 )
 
                 Text(
-                    text = partner.phone,
+                    text = partner.phone.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

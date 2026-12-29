@@ -14,7 +14,8 @@ data class DeliveryPartner(
     val id: String,
     @Json(name = "user_id") val userId: String = "",
     val name: String = "",
-    val phone: String = "",
+    // can be empty in the database: a required value here would make the whole profile unreadable
+    val phone: String? = null,
     val email: String? = null,
     @Json(name = "city_id") val cityId: String? = null,
     @Json(name = "vehicle_type") val vehicleType: String = "Bike",
@@ -26,6 +27,7 @@ data class DeliveryPartner(
     @Json(name = "is_online") val isOnline: Boolean = false,
     @Json(name = "is_available") val isAvailable: Boolean = true,
     @Json(name = "is_verified") val isVerified: Boolean = false,
+    @Json(name = "is_active") val isActive: Boolean = true,
     @Json(name = "total_deliveries") val totalDeliveries: Int = 0,
     @Json(name = "avg_rating") val avgRating: Double = 5.0,
     @Json(name = "total_ratings") val totalRatings: Int = 0,

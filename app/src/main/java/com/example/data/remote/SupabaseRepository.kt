@@ -7,6 +7,7 @@ import android.util.Log
 import com.example.BuildConfig
 import com.example.data.local.AppPreferences
 import com.example.data.model.*
+import com.example.util.LoginMessages
 import com.example.service.OrderAlert
 import com.example.service.OrderAlertNotifier
 import com.example.util.ServerClock
@@ -447,36 +448,54 @@ class SupabaseRepository(
         }
     }
 
-    suspend fun signUpWithPhone(phone: String, password: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    /** Sends a 6-digit code (WhatsApp first, SMS as backup). A new number gets its account here; no password. */
+    suspend fun sendLoginCode(phone: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val formattedPhone = formatE164Phone(phone)
-            prefs.userPhone = formattedPhone
-            val response = apiService.signUp(
-                apiKey = prefs.customSupabaseKey,
-                body = mapOf("phone" to formattedPhone, "password" to password)
-            )
-
-            if (response.isSuccessful && response.body() != null) {
-                val raw = response.body()!!.string()
-                val json = JSONObject(raw)
-                handleSessionSuccess(json)
-                Result.success(true)
-            } else {
-                val errorBody = response.errorBody()?.string()
-                val errorMsg = try {
-                    if (errorBody != null) {
-                        val obj = JSONObject(errorBody)
-                        obj.optString("msg", obj.optString("message", obj.optString("error_description", "Sign up failed")))
-                    } else "Sign up failed"
-                } catch (e: Exception) {
-                    errorBody ?: "Sign up failed"
-                }
-                Result.failure(Exception(errorMsg))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception(e.message ?: "Sign up request failed. Please check network connection."))
-        }
+            val res = apiService.requestLoginOtp(prefs.customSupabaseKey, mapOf("phone" to formatE164Phone(phone), "create_user" to true))
+            if (res.isSuccessful) { res.body()?.close(); Result.success(Unit) }
+            else Result.failure(Exception(LoginMessages.codeNotSent(res.code(), try { res.errorBody()?.string() } catch (_: Exception) { null })))
+        } catch (e: Exception) { Result.failure(Exception("No internet connection. Please try again.")) }
     }
+
+    /** Checks the code and signs in. Success(null) = signed in, but this number is not a delivery partner yet. */
+    suspend fun loginWithCode(phone: String, code: String): Result<DeliveryPartner?> = withContext(Dispatchers.IO) {
+        val e164 = formatE164Phone(phone)
+        try {
+            val res = apiService.verifyOtp(prefs.customSupabaseKey, mapOf("phone" to e164, "token" to code.trim(), "type" to "sms"))
+            if (!res.isSuccessful) return@withContext Result.failure(Exception(LoginMessages.codeRefused(res.code(), "That code did not work. Please ask for a new one.")))
+            handleSessionSuccess(JSONObject(res.body()?.string().orEmpty()))
+            prefs.userPhone = e164
+        } catch (e: Exception) { return@withContext Result.failure(Exception(LoginMessages.codeRefused(null, ""))) }
+        val userId = prefs.userId ?: return@withContext Result.failure(Exception("That did not work. Please ask for a new code."))
+        startAppSession()
+        Result.success(checkPartnerProfile(userId, "", e164))
+    }
+
+    /** One phone per app: the partner app on another phone is signed out; the customer and vendor apps on the same number stay signed in. */
+    private suspend fun startAppSession() {
+        try { apiService.rpcAppSessionStart(prefs.customSupabaseKey, bearer(), mapOf("p_app" to "partner")).body()?.close() }
+        catch (e: Exception) { Log.w("SupabaseRepo", "Session check skipped: ${e.message}") }
+    }
+
+    // ---------------------------------------------------------------- registration, saved on the server
+    private suspend fun <T> registrationCall(fallback: String, call: suspend () -> retrofit2.Response<okhttp3.ResponseBody>, read: (String) -> T): Result<T> = withContext(Dispatchers.IO) {
+        val session = ensureValidSession()
+        if (session.isFailure) return@withContext Result.failure(Exception("Please log in again."))
+        try {
+            val res = call()
+            if (res.isSuccessful) Result.success(read(res.body()?.string().orEmpty())) else Result.failure(Exception(errorMessage(res, fallback)))
+        } catch (e: java.io.IOException) { Result.failure(Exception("No internet connection. Please try again.")) }
+        catch (e: org.json.JSONException) { Result.failure(Exception(fallback)) }
+    }
+
+    suspend fun registrationGet(start: Boolean): Result<RegistrationInfo> = registrationCall("Could not open your application. Please try again.",
+        { apiService.rpcRegistrationGet(prefs.customSupabaseKey, bearer(), mapOf("p_kind" to "partner", "p_start" to start)) }) { RegistrationInfo.from(it) }
+
+    suspend fun registrationSave(step: Int, form: RegistrationForm): Result<Unit> = registrationCall("Could not save.",
+        { apiService.rpcRegistrationSave(prefs.customSupabaseKey, bearer(), mapOf("p_kind" to "partner", "p_step" to step, "p_data" to form.toMap())) }) { }
+
+    suspend fun registrationSubmit(form: RegistrationForm): Result<Unit> = registrationCall("Could not send the application. Please try again.",
+        { apiService.rpcRegistrationSubmit(prefs.customSupabaseKey, bearer(), mapOf("p_kind" to "partner", "p_data" to form.toMap())) }) { }
 
     suspend fun verifyPhoneOtp(phone: String, otp: String): Result<DeliveryPartner?> = withContext(Dispatchers.IO) {
         try {
@@ -545,6 +564,7 @@ class SupabaseRepository(
 
                 handleSessionSuccess(json)
                 prefs.userPhone = formattedPhone
+                startAppSession()
 
                 val partner = checkPartnerProfile(userId, "", formattedPhone)
                 Result.success(partner)
@@ -562,19 +582,6 @@ class SupabaseRepository(
             }
         } catch (e: Exception) {
             Result.failure(Exception("Failed to connect to backend: ${e.message}"))
-        }
-    }
-
-    suspend fun resendPhoneOtp(phone: String): Result<Boolean> = withContext(Dispatchers.IO) {
-        try {
-            val response = apiService.resendOtp(
-                apiKey = prefs.customSupabaseKey,
-                body = mapOf("phone" to formatE164Phone(phone), "type" to "sms")
-            )
-            if (response.isSuccessful) Result.success(true)
-            else Result.failure(Exception(errorMessage(response, "Could not resend the code")))
-        } catch (e: Exception) {
-            Result.failure(Exception("Network error: ${e.message}"))
         }
     }
 
@@ -874,7 +881,7 @@ class SupabaseRepository(
             if (response.isSuccessful) {
                 val list = response.body()
                 if (!list.isNullOrEmpty()) {
-                    val partner = list.first()
+                    val partner = list.current()!!
                     savePartnerLocally(partner)
                     return@withContext partner
                 } else {
@@ -931,7 +938,7 @@ class SupabaseRepository(
                 bearerToken = bearer(),
                 userIdFilter = "eq.$userId"
             )
-            val partner = if (response.isSuccessful) response.body()?.firstOrNull() else null
+            val partner = if (response.isSuccessful) response.body()?.current() else null
             if (partner != null) savePartnerLocally(partner)
             partner
         } catch (e: Exception) {
@@ -949,208 +956,6 @@ class SupabaseRepository(
             }
             Result.success(partner)
         } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun submitOnboarding(
-        name: String,
-        phone: String,
-        vehicleType: String,
-        vehicleNumber: String,
-        cityId: String = "a5cd2248-f0f9-41b4-ad54-a31293a8257f",
-        aadharUrl: String?,
-        licenceUrl: String?
-    ): Result<DeliveryPartner> = withContext(Dispatchers.IO) {
-        try {
-            // 1. Fetch fresh authenticated user from Supabase session
-            var token = prefs.token
-            var userId = prefs.userId
-
-            val freshUserRes = getFreshAuthUser()
-            if (freshUserRes.isSuccess) {
-                val realId = freshUserRes.getOrNull()
-                if (!realId.isNullOrBlank()) {
-                    userId = realId
-                }
-                token = prefs.token
-            }
-
-            if (token.isNullOrBlank() || userId.isNullOrBlank()) {
-                val err = "You must be authenticated before submitting your application. Please verify your phone number or sign in again."
-                Log.e("SupabaseRepo", "Delivery partner submit error: $err")
-                return@withContext Result.failure(Exception(err))
-            }
-
-            // 2. Validate required fields
-            if (name.isBlank()) {
-                return@withContext Result.failure(Exception("Full name is required"))
-            }
-            if (vehicleType.isBlank()) {
-                return@withContext Result.failure(Exception("Vehicle type is required"))
-            }
-            if (aadharUrl.isNullOrBlank()) {
-                return@withContext Result.failure(Exception("Aadhaar document URL is required"))
-            }
-
-            // 3. Normalize fields to match database schema constraints
-            val normalizedVehicle = when (vehicleType.lowercase()) {
-                "electric scooter", "ev" -> "ev"
-                "bicycle", "cycle" -> "cycle"
-                "petrol scooter", "scooter" -> "scooter"
-                else -> "bike"
-            }
-
-            if (!cityId.matches(Regex("^[0-9a-fA-F-]{36}$"))) {
-                return@withContext Result.failure(Exception("Please select your delivery city"))
-            }
-            val validCityId = cityId
-
-            val effectiveVehicleNumber = if (normalizedVehicle == "cycle" && vehicleNumber.isBlank()) {
-                "CYCLE"
-            } else {
-                vehicleNumber.trim().uppercase()
-            }
-
-            val effectiveLicenceUrl = when {
-                !licenceUrl.isNullOrBlank() -> licenceUrl
-                normalizedVehicle == "cycle" -> "cycle_exempt"
-                else -> return@withContext Result.failure(Exception("Driving licence document is required"))
-            }
-            // Only accept documents that were really uploaded to this user's storage folder.
-            if (!aadharUrl.startsWith("$userId/") ||
-                (effectiveLicenceUrl != "cycle_exempt" && !effectiveLicenceUrl.startsWith("$userId/"))
-            ) {
-                return@withContext Result.failure(Exception("Please upload your KYC documents again"))
-            }
-
-            // 4a. Update user role in `profiles` to 'delivery_partner'
-            // If RLS on delivery_partners requires profiles.role = 'delivery_partner',
-            // inserting into delivery_partners will fail if the role isn't updated first!
-            try {
-                val profileUpdatePayload = mapOf(
-                    "role" to "delivery_partner",
-                    "full_name" to name.trim(),
-                    "phone" to phone.trim(),
-                    "updated_at" to currentIsoTimestamp()
-                )
-                val profResponse = apiService.updateProfile(
-                    apiKey = prefs.customSupabaseKey,
-                    bearerToken = "Bearer $token",
-                    idFilter = "eq.$userId",
-                    body = profileUpdatePayload
-                )
-                Log.i("SupabaseRepo", "Updated profiles.role to delivery_partner: HTTP ${profResponse.code()}")
-            } catch (e: Exception) {
-                Log.w("SupabaseRepo", "Warning updating profiles.role: ${e.message}")
-            }
-
-            // 4b. Exact payload matching Supabase delivery_partners table schema
-            val insertPayload = mutableMapOf<String, Any>(
-                "user_id" to userId,
-                "name" to name.trim(),
-                "vehicle_type" to normalizedVehicle,
-                "vehicle_number" to effectiveVehicleNumber,
-                "city_id" to validCityId,
-                "aadhar_document_url" to aadharUrl,
-                "driving_licence_url" to effectiveLicenceUrl
-            )
-
-            Log.i("SupabaseRepo", "Submitting delivery_partners insert for user_id=$userId city_id=$validCityId vehicle_type=$normalizedVehicle")
-
-            // 5. Execute remote database insert and inspect HTTP status & body
-            val response = try {
-                apiService.createDeliveryPartner(
-                    apiKey = prefs.customSupabaseKey,
-                    bearerToken = "Bearer $token",
-                    prefer = "return=representation",
-                    partnerData = insertPayload
-                )
-            } catch (e: Exception) {
-                Log.e("SupabaseRepo", "Delivery partner submit network exception: ${e.message}", e)
-                return@withContext Result.failure(Exception("Network error submitting application: ${e.message}"))
-            }
-
-            if (response.isSuccessful) {
-                val responseBodyString = response.body()?.string().orEmpty()
-                Log.i("SupabaseRepo", "Delivery partner insert successful: $responseBodyString")
-
-                var partnerId = UUID.randomUUID().toString()
-                var approvalStatus = "pending"
-                try {
-                    if (responseBodyString.isNotBlank() && responseBodyString != "[]") {
-                        val jsonArray = JSONArray(responseBodyString)
-                        if (jsonArray.length() > 0) {
-                            val item = jsonArray.getJSONObject(0)
-                            partnerId = item.optString("id", partnerId)
-                            approvalStatus = item.optString("approval_status", "pending")
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w("SupabaseRepo", "Notice parsing insert response JSON: ${e.message}")
-                }
-
-                val createdPartner = DeliveryPartner(
-                    id = partnerId,
-                    userId = userId,
-                    name = name.trim(),
-                    phone = phone.trim(),
-                    cityId = validCityId,
-                    vehicleType = normalizedVehicle,
-                    vehicleNumber = effectiveVehicleNumber,
-                    aadharDocumentUrl = aadharUrl,
-                    drivingLicenceUrl = effectiveLicenceUrl,
-                    approvalStatus = approvalStatus,
-                    rejectionReason = null,
-                    isOnline = false,
-                    isAvailable = true,
-                    isVerified = false,
-                    totalDeliveries = 0,
-                    avgRating = 5.0,
-                    createdAt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
-                )
-
-                // ONLY save locally and return success when the remote insert genuinely succeeded!
-                savePartnerLocally(createdPartner)
-                Result.success(createdPartner)
-            } else if (response.code() == 409) {
-                // Partner already exists in database; fetch existing record
-                Log.i("SupabaseRepo", "Delivery partner already exists (HTTP 409), retrieving record...")
-                val existing = checkPartnerProfile(userId, phone = phone)
-                if (existing != null) {
-                    savePartnerLocally(existing)
-                    Result.success(existing)
-                } else {
-                    Result.failure(Exception("Application already exists for this account. Please log in."))
-                }
-            } else {
-                val errorRaw = response.errorBody()?.string().orEmpty()
-                val errorMsg = try {
-                    if (errorRaw.isNotBlank()) {
-                        val obj = JSONObject(errorRaw)
-                        val message = obj.optString("message", "")
-                        val details = obj.optString("details", "")
-                        val hint = obj.optString("hint", "")
-                        when {
-                            message.isNotBlank() && details.isNotBlank() && details != "null" -> "$message ($details)"
-                            message.isNotBlank() -> message
-                            details.isNotBlank() && details != "null" -> details
-                            hint.isNotBlank() && hint != "null" -> hint
-                            else -> "Submission rejected by server (HTTP ${response.code()})"
-                        }
-                    } else {
-                        "Submission rejected by server (HTTP ${response.code()})"
-                    }
-                } catch (e: Exception) {
-                    errorRaw.ifBlank { "Submission rejected by server (HTTP ${response.code()})" }
-                }
-
-                Log.e("SupabaseRepo", "Delivery partner submit error: HTTP ${response.code()} -> $errorMsg")
-                // Do NOT save locally and do NOT return success!
-                Result.failure(Exception(errorMsg))
-            }
-        } catch (e: Exception) {
-            Log.e("SupabaseRepo", "submitOnboarding unexpected error: ${e.message}", e)
             Result.failure(e)
         }
     }

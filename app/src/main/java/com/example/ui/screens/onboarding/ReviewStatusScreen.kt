@@ -49,15 +49,15 @@ fun ReviewStatusScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (isRejected) "Application Status" else "Verification in Progress", fontWeight = FontWeight.Bold) },
+                title = { Text(if (isRejected) "Your application" else "Your application", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = { viewModel.signOut() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Sign Out")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Log out")
                     }
                 },
                 actions = {
                     TextButton(onClick = { viewModel.signOut() }) {
-                        Text("Sign Out", color = MaterialTheme.colorScheme.error)
+                        Text("Log out", color = MaterialTheme.colorScheme.error)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -108,7 +108,7 @@ fun ReviewStatusScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Hi ${partner.name}, our verification team is reviewing your vehicle & KYC documents. Verification usually completes within 2 to 4 hours.",
+                    text = "Hi ${partner.name}, the Sndmart team is checking your details and documents. You can log in again any time with this number to see the status.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -125,22 +125,22 @@ fun ReviewStatusScreen(
                     Column(modifier = Modifier.padding(20.dp)) {
                         ReviewStepRow(
                             stepNumber = "1",
-                            title = "Application Submitted",
-                            subtitle = "Personal & vehicle details received",
+                            title = "Application sent",
+                            subtitle = "Your details and photos are here",
                             isComplete = true
                         )
                         Divider(modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
                         ReviewStepRow(
                             stepNumber = "2",
-                            title = "KYC & Licence Verification",
-                            subtitle = "Reviewing Aadhaar & Driving Licence",
+                            title = "Checking your documents",
+                            subtitle = "The Sndmart team looks at the photos",
                             isInProgress = true
                         )
                         Divider(modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
                         ReviewStepRow(
                             stepNumber = "3",
-                            title = "Partner ID Activation",
-                            subtitle = "Ready to receive quick-commerce orders",
+                            title = "Ready to deliver",
+                            subtitle = "You can go online and get orders",
                             isPending = true
                         )
                     }
@@ -161,7 +161,7 @@ fun ReviewStatusScreen(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("CHECK STATUS", fontWeight = FontWeight.Bold)
+                    Text("Check status", fontWeight = FontWeight.Bold)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -178,7 +178,7 @@ fun ReviewStatusScreen(
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("EDIT / RE-SUBMIT APPLICATION", fontWeight = FontWeight.SemiBold)
+                    Text("Change my application", fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 // Rejected State
@@ -200,7 +200,7 @@ fun ReviewStatusScreen(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
-                    text = "Application Not Approved",
+                    text = "Please correct your application",
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
                         color = StatusRejectedRed
@@ -229,7 +229,7 @@ fun ReviewStatusScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Reason for Rejection",
+                                text = "What Sndmart asks you to correct",
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = StatusRejectedRed
@@ -238,7 +238,7 @@ fun ReviewStatusScreen(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = rejectionReason ?: "Uploaded documents did not meet verification criteria. Please upload clear, unblurred photos of your original Driving Licence and vehicle registration.",
+                            text = rejectionReason ?: "Please check your details and add clear photos of your documents.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Slate800
                         )
@@ -261,7 +261,7 @@ fun ReviewStatusScreen(
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("RE-SUBMIT APPLICATION", fontWeight = FontWeight.Bold)
+                    Text("Correct and send again", fontWeight = FontWeight.Bold)
                 }
             }
         }

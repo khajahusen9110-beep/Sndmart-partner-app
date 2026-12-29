@@ -26,9 +26,16 @@ Photo values are storage paths inside the `delivery-proof-photos` bucket and mus
 the assignment id (`<assignment_id>/pickup-<millis>.jpg`, `<assignment_id>/delivered-<millis>.jpg`).
 Server error text is shown to the partner as-is.
 
-The only remaining direct table writes are the onboarding insert into `delivery_partners`
-(RLS forces it to `pending`), `profiles` (name/phone/role on onboarding), `device_tokens` and
-marking `notifications` read.
+Login is mobile number + OTP (`auth/v1/otp`, `auth/v1/verify`), without a password; accounts that have a password can still use
+it. The same number works in the customer app, the vendor app and this app: `app_session_start('partner')` right after login ends
+only older sessions of THIS app.
+
+Registration has three steps (about you, vehicle, documents) and is saved on the server while the partner types:
+`registration_get('partner', true)` opens it (draft / rejected with the reason / pending / approved), `registration_save` keeps the
+step and the answers, `registration_submit` creates the `delivery_partners` row as `pending` or sends a corrected one again. Who
+stops half-way goes on from the same step after the next login, on any phone, and is listed for the admins under "Incomplete".
+
+The only remaining direct table writes are `device_tokens` and marking `notifications` read.
 
 The backend hardening is split in two migrations under `supabase/migrations/`:
 

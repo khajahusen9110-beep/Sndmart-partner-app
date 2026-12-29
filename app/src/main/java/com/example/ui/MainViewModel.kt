@@ -11,6 +11,10 @@ import android.app.NotificationChannel
 import android.media.AudioAttributes
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -33,6 +37,12 @@ import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface AuthUiState {
     object Unauthenticated : AuthUiState
@@ -581,7 +591,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val partner = repository.checkPartnerProfile(userId, prefs.userEmail ?: "", prefs.userPhone ?: "")
                 if (partner == null) {
-                    _authUiState.value = AuthUiState.OnboardingRequired
+                    openRegistration()
                 } else {
                     updateAuthStateForPartner(partner)
                 }
@@ -667,19 +677,140 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun signUpWithPhone(phone: String, password: String, onSent: (Boolean) -> Unit) {
+    /** Login or registration, step 1: a 6-digit code to the number. The result is a message in plain words, or null when it was sent. */
+    fun sendLoginCode(phone: String, onResult: (String?) -> Unit) {
+        viewModelScope.launch { onResult(repository.sendLoginCode(phone).exceptionOrNull()?.message) }
+    }
+
+    /** Step 2: the code is right, so the dashboard, the status of the application or the saved form opens. */
+    fun loginWithCode(phone: String, code: String, onResult: (String?) -> Unit) {
         viewModelScope.launch {
-            _isActionLoading.value = true
-            val res = repository.signUpWithPhone(phone.trim(), password)
-            _isActionLoading.value = false
-            res.onSuccess {
-                val formatted = repository.formatE164Phone(phone)
-                showMessage("SMS verification code sent to $formatted")
-                onSent(true)
-            }.onFailure {
-                showMessage(it.message ?: "Signup failed. Please try again.")
-                onSent(false)
+            repository.loginWithCode(phone, code)
+                .onSuccess { partner -> if (partner == null) openRegistration() else updateAuthStateForPartner(partner); onResult(null) }
+                .onFailure { onResult(it.message ?: "That did not work. Please try again.") }
+        }
+    }
+
+    // ---------------------------------------------------------------- registration: saved on the server while the partner types
+    private val _registration = MutableStateFlow(RegistrationUi())
+    val registration: StateFlow<RegistrationUi> = _registration.asStateFlow()
+    var registrationForm by mutableStateOf(RegistrationForm())
+        private set
+    var registrationStep by mutableIntStateOf(1)
+        private set
+    private var correcting = false
+    private var registrationSaveJob: Job? = null
+    private val registrationSaving = Mutex()
+    private var registrationDirty = false
+
+    private fun openRegistration(correct: Boolean = false) {
+        correcting = correct
+        registrationDirty = false
+        _registration.value = RegistrationUi()
+        _authUiState.value = AuthUiState.OnboardingRequired
+        loadRegistration()
+    }
+
+    /** Opens the application of this number where it stopped; a new number starts one. */
+    fun loadRegistration() {
+        viewModelScope.launch {
+            _registration.value = RegistrationUi()
+            if (_cities.value.isEmpty()) loadCities(forceRefresh = true)
+            val opened = repository.registrationGet(start = false).mapCatching { i ->
+                if (i.status == "none") repository.registrationGet(start = true).getOrThrow().copy(otherLogin = i.otherLogin) else i
             }
+            val info = opened.getOrElse { e -> _registration.value = RegistrationUi(loading = false, loadError = e.message); return@launch }
+            if (info.status == "approved" || (info.status != "draft" && !correcting)) {
+                val partner = repository.checkPartnerProfile(prefs.userId.orEmpty(), "", prefs.userPhone.orEmpty())
+                if (partner != null) updateAuthStateForPartner(partner)
+                else _registration.value = RegistrationUi(loading = false, loadError = "Could not open your account. Please try again.")
+                return@launch
+            }
+            val f = info.form
+            registrationForm = f
+            registrationStep = if (info.status == "draft") info.step else 1
+            _registration.value = RegistrationUi(
+                loading = false, status = info.status, reason = info.reason, phone = info.phone, otherLogin = info.otherLogin,
+                resumed = info.status == "draft" && (info.step > 1 || f.vehicleType != null || f.aadhaarPath != null)
+            )
+        }
+    }
+
+    /** "Correct and send again" on an application that is waiting or was sent back. */
+    fun retryOnboarding() = openRegistration(correct = true)
+
+    fun changeRegistration(change: (RegistrationForm) -> RegistrationForm) {
+        val next = change(registrationForm)
+        if (next == registrationForm) return
+        registrationForm = next
+        registrationDirty = true
+        _registration.update { it.copy(error = null) }
+        registrationSaveJob?.cancel()
+        registrationSaveJob = viewModelScope.launch { delay(900); launch { saveRegistrationNow() } }
+    }
+
+    fun goToRegistrationStep(step: Int) {
+        val to = step.coerceIn(1, RegistrationForm.STEPS)
+        if (to == registrationStep) return
+        registrationStep = to
+        registrationDirty = true
+        _registration.update { it.copy(error = null) }
+        saveRegistration()
+    }
+
+    fun saveRegistration() { viewModelScope.launch { saveRegistrationNow() } }
+
+    /** One save at a time, always with the newest answers. An application that was already sent is only changed by sending it again. */
+    private suspend fun saveRegistrationNow() {
+        if (_registration.value.loading || _registration.value.status != "draft") return
+        registrationSaving.withLock {
+            if (!registrationDirty) return
+            registrationDirty = false
+            _registration.update { it.copy(save = "saving") }
+            val ok = repository.registrationSave(registrationStep, registrationForm).isSuccess
+            if (!ok) registrationDirty = true
+            _registration.update { it.copy(save = if (ok) "saved" else "failed") }
+        }
+    }
+
+    fun uploadRegistrationPhoto(aadhaar: Boolean, uri: android.net.Uri) {
+        viewModelScope.launch {
+            _registration.update { if (aadhaar) it.copy(uploadingAadhaar = true, aadhaarError = null, error = null) else it.copy(uploadingLicence = true, licenceError = null, error = null) }
+            // a smaller JPEG: picked photos can be 10 MB and more, or a format the admin's browser cannot open
+            val bytes = withContext(Dispatchers.IO) { com.example.util.ImageUtils.compressAndResizeUri(getApplication(), uri, maxDimension = 2000) }
+            var problem: String? = null
+            if (bytes == null || bytes.isEmpty()) problem = "This photo could not be opened. Please choose another one."
+            else repository.uploadKycDocument(if (aadhaar) "aadhar" else "license", bytes)
+                .onSuccess { path -> changeRegistration { if (aadhaar) it.copy(aadhaarPath = path) else it.copy(licencePath = path) }; saveRegistrationNow() }
+                .onFailure { Log.e("MainViewModel", "Document upload: ${it.message}"); problem = "The photo did not upload. Check the internet and try again." }
+            _registration.update { if (aadhaar) it.copy(uploadingAadhaar = false, aadhaarError = problem) else it.copy(uploadingLicence = false, licenceError = problem) }
+        }
+    }
+
+    fun submitRegistration() {
+        if (_registration.value.submitting) return
+        registrationSaveJob?.cancel()
+        viewModelScope.launch {
+            _registration.update { it.copy(submitting = true, error = null) }
+            val r = repository.registrationSubmit(registrationForm)
+            if (r.isFailure) {
+                _registration.update { it.copy(submitting = false, error = r.exceptionOrNull()?.message ?: "Could not send the application. Please try again.") }
+                return@launch
+            }
+            registrationDirty = false
+            correcting = false
+            val partner = repository.checkPartnerProfile(prefs.userId.orEmpty(), "", prefs.userPhone.orEmpty())
+            if (partner != null) updateAuthStateForPartner(partner) else loadRegistration()
+        }
+    }
+
+    /** "Save and finish later": the answers stay on the server; the next login with this number opens them again. */
+    fun leaveRegistration() {
+        viewModelScope.launch {
+            if (_registration.value.status != "draft") { correcting = false; loadRegistration(); return@launch }
+            withTimeoutOrNull(8_000L) { saveRegistrationNow() }
+            repository.deactivateDeviceToken()
+            endSession("Saved. Log in with the same number to go on.")
         }
     }
 
@@ -690,28 +821,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isActionLoading.value = false
             res.onSuccess { partner ->
                 if (partner == null) {
-                    _authUiState.value = AuthUiState.OnboardingRequired
-                    showMessage("Login successful! Please complete your KYC verification.")
+                    openRegistration()
                 } else {
                     updateAuthStateForPartner(partner)
                     showMessage("Welcome back, ${partner.name}!")
                 }
             }.onFailure {
                 showMessage(it.message ?: "Invalid mobile number or password.")
-            }
-        }
-    }
-
-    fun resendPhoneOtp(phone: String) {
-        viewModelScope.launch {
-            _isActionLoading.value = true
-            val res = repository.resendPhoneOtp(phone.trim())
-            _isActionLoading.value = false
-            val formatted = repository.formatE164Phone(phone)
-            res.onSuccess {
-                showMessage("Verification OTP resent to $formatted")
-            }.onFailure {
-                showMessage("Failed to resend OTP: ${it.message}")
             }
         }
     }
@@ -738,7 +854,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isActionLoading.value = false
             res.onSuccess { partner ->
                 if (partner == null) {
-                    _authUiState.value = AuthUiState.OnboardingRequired
+                    openRegistration()
                     showMessage("Email verified! Please complete your partner KYC.")
                 } else {
                     updateAuthStateForPartner(partner)
@@ -757,8 +873,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isActionLoading.value = false
             res.onSuccess { partner ->
                 if (partner == null) {
-                    _authUiState.value = AuthUiState.OnboardingRequired
-                    showMessage("Login successful! Please complete your KYC verification.")
+                    openRegistration()
                 } else {
                     updateAuthStateForPartner(partner)
                     showMessage("Welcome back, ${partner.name}!")
@@ -811,7 +926,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         showMessage("Status: Application still under review.")
                     }
                 } else {
-                    _authUiState.value = AuthUiState.OnboardingRequired
+                    openRegistration()
                     showMessage("No application found on server. Please submit your KYC details.")
                 }
             }.onFailure {
@@ -841,76 +956,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isActionLoading.value = false
             res.onSuccess { partner ->
                 showMessage("Password updated. You are now signed in.")
-                if (partner == null) _authUiState.value = AuthUiState.OnboardingRequired
+                if (partner == null) openRegistration()
                 else updateAuthStateForPartner(partner)
             }.onFailure {
                 showMessage(it.message ?: "Could not reset password")
             }
             onDone(res.isSuccess)
-        }
-    }
-
-    fun verifyPhoneOtp(phone: String, otp: String) {
-        viewModelScope.launch {
-            _isActionLoading.value = true
-            val res = repository.verifyOtp(phone, otp)
-            _isActionLoading.value = false
-            res.onSuccess { partner ->
-                if (partner == null) {
-                    _authUiState.value = AuthUiState.OnboardingRequired
-                    showMessage("Mobile number verified! Proceeding to KYC upload.")
-                } else {
-                    updateAuthStateForPartner(partner)
-                    showMessage("Welcome back, ${partner.name}!")
-                }
-            }.onFailure {
-                showMessage("Verification error: ${it.message}")
-            }
-        }
-    }
-
-    fun retryOnboarding() {
-        _authUiState.value = AuthUiState.OnboardingRequired
-    }
-
-    suspend fun uploadKycDocument(documentType: String, bytes: ByteArray): Result<String> {
-        return repository.uploadKycDocument(documentType, bytes)
-    }
-
-    suspend fun getFreshAuthUserId(): String? {
-        return repository.getFreshAuthUser().getOrNull() ?: prefs.userId
-    }
-
-    fun submitOnboarding(
-        name: String,
-        phone: String,
-        vehicleType: String,
-        vehicleNumber: String,
-        cityId: String,
-        aadharUrl: String?,
-        licenceUrl: String?
-    ) {
-        viewModelScope.launch {
-            _isActionLoading.value = true
-            val res = repository.submitOnboarding(
-                name = name,
-                phone = phone,
-                vehicleType = vehicleType,
-                vehicleNumber = vehicleNumber,
-                cityId = cityId,
-                aadharUrl = aadharUrl,
-                licenceUrl = licenceUrl
-            )
-            _isActionLoading.value = false
-            res.onSuccess { partner ->
-                // ONLY navigate to "Application Submitted / Under Review" screen HERE, after confirming no error.
-                _authUiState.value = AuthUiState.UnderReview(partner)
-                showMessage("Application submitted successfully! Under review.")
-            }.onFailure { err ->
-                Log.e("MainViewModel", "Delivery partner submit error: ${err.message}", err)
-                // Show real error reason, do NOT navigate to success screen
-                showMessage(err.message ?: "Application submission failed. Please try again.")
-            }
         }
     }
 
