@@ -28,7 +28,7 @@ open class DeliveryPartnerFcmService : FirebaseMessagingService() {
         val data = message.data
         val assignmentId = newOfferAssignmentId(data)
         val title = data["title"] ?: message.notification?.title
-            ?: if (assignmentId.isNotBlank()) "New Delivery Request" else "Sndmart"
+            ?: if (assignmentId.isNotBlank()) "New Delivery Request" else "Myzaar"
         val body = data["message"] ?: data["body"] ?: message.notification?.body ?: ""
         val repo = SupabaseRepository.getInstance(applicationContext)
 

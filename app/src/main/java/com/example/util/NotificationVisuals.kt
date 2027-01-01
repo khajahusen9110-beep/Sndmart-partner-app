@@ -10,7 +10,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Zomato-style push: Sndmart logo as the large icon, brand colour, full text and, when the push
+ * Zomato-style push: Myzaar logo as the large icon, brand colour, full text and, when the push
  * carries data.image_url (a photo the City Admin attached), that photo as a big picture.
  * Call from FirebaseMessagingService.onMessageReceived, which already runs off the main thread.
  */
@@ -35,7 +35,7 @@ object NotificationVisuals {
     }
 
     private fun loadLogo(context: Context): Bitmap? = try {
-        BitmapFactory.decodeResource(context.resources, R.drawable.sndmart_logo)
+        BitmapFactory.decodeResource(context.resources, R.drawable.myzaar_logo)
     } catch (e: Throwable) {
         Log.w(TAG, "Could not load notification logo: ${e.message}")
         null

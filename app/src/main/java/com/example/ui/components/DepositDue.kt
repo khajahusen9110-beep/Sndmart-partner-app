@@ -66,7 +66,7 @@ fun DepositDueScreen(
                     Text("₹" + SlotFormat.rupees(amount), fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF064E3B))
                     Spacer(Modifier.height(12.dp))
                     Point("Paid once, by UPI.")
-                    Point("Refundable: you get it back when you stop working with Sndmart, after your cash and orders are settled.")
+                    Point("Refundable: you get it back when you stop working with Myzaar, after your cash and orders are settled.")
                     Point("After paying you can go online and book delivery slots.")
                 }
             }

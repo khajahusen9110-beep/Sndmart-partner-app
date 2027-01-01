@@ -87,7 +87,7 @@ fun DeliveryTopAppBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.TwoWheeler,
-                                contentDescription = "Sndmart Rider",
+                                contentDescription = "Myzaar Rider",
                                 tint = Color.White,
                                 modifier = Modifier.size(24.dp)
                             )

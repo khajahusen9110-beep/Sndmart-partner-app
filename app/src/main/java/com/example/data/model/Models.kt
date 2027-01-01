@@ -111,7 +111,7 @@ data class DeliveryAssignment(
     @Json(name = "delivery_partner_id") val deliveryPartnerId: String? = null,
     val status: String = "assigned", // assigned, accepted, arrived_pickup, picked_up, out_for_delivery, arrived_drop, delivered, rejected, cancelled
     val orderNumber: String = "",
-    val storeName: String = "Sndmart Hub",
+    val storeName: String = "Myzaar Hub",
     val storeAddress: String = "",
     val storePhone: String = "",
     val storeLat: Double = 15.8061517,

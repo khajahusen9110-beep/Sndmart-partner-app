@@ -2280,7 +2280,7 @@ class SupabaseRepository(
                 val cName = city?.name ?: "Sindhanur"
                 storeLat = assignment.storeLat ?: cLat
                 storeLng = assignment.storeLng ?: cLng
-                storeName = assignment.storeName.ifBlank { "Sndmart Hub ($cName)" }
+                storeName = assignment.storeName.ifBlank { "Myzaar Hub ($cName)" }
                 storeAddress = assignment.storeAddress.ifBlank { "Central DarkStore Dispatch, $cName" }
                 storePhone = assignment.storePhone
             }

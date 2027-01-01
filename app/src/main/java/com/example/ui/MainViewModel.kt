@@ -919,7 +919,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (partner != null) {
                     updateAuthStateForPartner(partner)
                     if (partner.approvalStatus.equals("approved", ignoreCase = true)) {
-                        showMessage("Account approved! Welcome to Sndmart.")
+                        showMessage("Account approved! Welcome to Myzaar.")
                     } else if (partner.approvalStatus.equals("rejected", ignoreCase = true)) {
                         showMessage("Account rejected: ${partner.rejectionReason ?: ""}")
                     } else {
@@ -1460,7 +1460,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             OrderAlert(
                 assignmentId = testId,
                 title = "New Delivery Request (TEST)",
-                storeName = "Sndmart DarkStore Hub",
+                storeName = "Myzaar DarkStore Hub",
                 storeAddress = "Koppal Road, Main Market, Sindhanur",
                 customerAddress = "Ward No 12, Gandhi Nagar, Sindhanur",
                 paymentMode = "cash",
@@ -1490,7 +1490,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 SndmartFirebaseMessagingService.CHANNEL_DELIVERY_UPDATES
             )
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Sndmart Push Notification")
+                .setContentTitle("Myzaar Push Notification")
                 .setContentText("FCM setup verified! Real-time alerts and orders are active.")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)

@@ -151,7 +151,7 @@ fun HelperTab(viewModel: MainViewModel) {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = AmberContainer)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Collect ₹${job.priceTotal.toInt()} from the customer by ${payLabel(job)}", fontWeight = FontWeight.Bold)
-                    Text("${job.bookingNumber} · ${payLabel(job)}. You keep ₹${job.helperAmount.toInt()}; the rest is Sndmart's share.", fontSize = 13.sp, color = Slate600)
+                    Text("${job.bookingNumber} · ${payLabel(job)}. You keep ₹${job.helperAmount.toInt()}; the rest is Myzaar's share.", fontSize = 13.sp, color = Slate600)
                     ActionButton("Payment received", busyId == job.id) { act(job, "collected", done = "Saved") }
                 }
             }
@@ -194,8 +194,8 @@ private fun SummaryRow(ui: MainViewModel.HelperUi) {
                 Column(horizontalAlignment = Alignment.End) { Text("All time", fontSize = 12.sp, color = Slate600); Text("₹${s.totalEarned.toInt()} · ${s.totalJobs}", fontWeight = FontWeight.Bold) }
             }
             if (ui.ratings > 0 && ui.rating != null) Text("Rating ★ ${"%.1f".format(ui.rating)} (${ui.ratings})", fontSize = 12.sp, color = Slate600)
-            if (s.toReceive > 0) Text("Sndmart will pay you ₹${s.toReceive.toInt()} (online bookings)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            if (s.toPay > 0) Text("You owe Sndmart ₹${s.toPay.toInt()} commission (cash bookings)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AmberOnContainer)
+            if (s.toReceive > 0) Text("Myzaar will pay you ₹${s.toReceive.toInt()} (online bookings)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            if (s.toPay > 0) Text("You owe Myzaar ₹${s.toPay.toInt()} commission (cash bookings)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AmberOnContainer)
         }
     }
 }
