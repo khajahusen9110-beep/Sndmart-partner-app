@@ -1255,7 +1255,7 @@ try {
                     Text("Please make sure you have collected ₹${(if (isTrip) tripCash else assignment.totalAmount).toInt()} in cash from ${assignment.customerName}${if (isTrip) " for all ${tripShops.size} orders" else ""}.")
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "It has been added to your Cash Ledger automatically. Hand it over at the Sndmart hub and request a remittance from Earnings.",
+                        "It has been added to your Cash Ledger automatically. Hand it over at the Myzaar hub and request a remittance from Earnings.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline
                     )

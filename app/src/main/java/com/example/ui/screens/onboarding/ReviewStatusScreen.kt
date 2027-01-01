@@ -108,7 +108,7 @@ fun ReviewStatusScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Hi ${partner.name}, the Sndmart team is checking your details and documents. You can log in again any time with this number to see the status.",
+                    text = "Hi ${partner.name}, the Myzaar team is checking your details and documents. You can log in again any time with this number to see the status.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -133,7 +133,7 @@ fun ReviewStatusScreen(
                         ReviewStepRow(
                             stepNumber = "2",
                             title = "Checking your documents",
-                            subtitle = "The Sndmart team looks at the photos",
+                            subtitle = "The Myzaar team looks at the photos",
                             isInProgress = true
                         )
                         Divider(modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
@@ -229,7 +229,7 @@ fun ReviewStatusScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "What Sndmart asks you to correct",
+                                text = "What Myzaar asks you to correct",
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = StatusRejectedRed

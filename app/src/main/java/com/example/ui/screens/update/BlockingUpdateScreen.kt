@@ -36,7 +36,7 @@ fun BlockingUpdateScreen(
     val minVersion = (if (updateInfo?.forceUpdate == true) updateInfo?.latestVersion else null)
         ?: updateInfo?.minimumSupportedVersion ?: "Latest"
     val updateMessage = updateInfo?.updateMessage?.takeIf { it.isNotBlank() }
-        ?: "A newer version of the Sndmart Delivery Partner app is required to continue. Please update to access the latest dispatch features, stability enhancements, and order routing."
+        ?: "A newer version of the Myzaar Delivery Partner app is required to continue. Please update to access the latest dispatch features, stability enhancements, and order routing."
 
     Surface(
         modifier = modifier

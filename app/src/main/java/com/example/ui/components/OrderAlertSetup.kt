@@ -40,12 +40,12 @@ import com.example.ui.theme.EmeraldPrimary
 enum class GoOnlineRequirement(val title: String, val why: String, val required: Boolean) {
     LOCATION(
         "Location",
-        "Sndmart Partner collects your location to offer you nearby delivery orders and let customers track their delivery.",
+        "Myzaar Partner collects your location to offer you nearby delivery orders and let customers track their delivery.",
         required = true
     ),
     BACKGROUND_LOCATION(
         "Location: Allow all the time",
-        "While you are online, Sndmart Partner collects your location even when the app is closed or not in use, so you keep receiving nearby orders. It stops when you go offline.",
+        "While you are online, Myzaar Partner collects your location even when the app is closed or not in use, so you keep receiving nearby orders. It stops when you go offline.",
         required = false
     ),
     NOTIFICATIONS(
@@ -188,7 +188,7 @@ fun GoOnlineSetupDialog(
                 }
                 if (showAutostartTip) {
                     Text(
-                        "Tip for Xiaomi, Vivo, Oppo, Realme phones: in Settings → Apps → Sndmart Partner, " +
+                        "Tip for Xiaomi, Vivo, Oppo, Realme phones: in Settings → Apps → Myzaar Partner, " +
                             "turn on Autostart and allow \"Show on lock screen\". " +
                             "Without it the phone may stop the app and you will stop receiving orders.",
                         style = MaterialTheme.typography.labelSmall,
@@ -373,7 +373,7 @@ fun AppPermissionGateScreen(missing: List<GoOnlineRequirement>) {
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                "In the screen that opens, find Sndmart Partner and turn the switch on, then come back.",
+                "In the screen that opens, find Myzaar Partner and turn the switch on, then come back.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline
             )

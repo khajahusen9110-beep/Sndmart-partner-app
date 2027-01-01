@@ -44,10 +44,10 @@ internal fun upiPayUri(upiId: String, payeeName: String?, amount: Double): Uri =
         .scheme("upi")
         .authority("pay")
         .appendQueryParameter("pa", upiId)
-        .appendQueryParameter("pn", payeeName?.takeIf { it.isNotBlank() } ?: "Sndmart")
+        .appendQueryParameter("pn", payeeName?.takeIf { it.isNotBlank() } ?: "Myzaar")
         .appendQueryParameter("am", String.format(Locale.US, "%.2f", amount))
         .appendQueryParameter("cu", "INR")
-        .appendQueryParameter("tn", "Sndmart COD cash settlement")
+        .appendQueryParameter("tn", "Myzaar COD cash settlement")
         .build()
 
 private fun openUpiApp(context: Context, uri: Uri) {
@@ -113,7 +113,7 @@ fun CashSettlementScreen(
             Text(
                 "You are holding ₹${rupees(status.cashInHand)} of cash-on-delivery money" +
                     (status.cashLimit?.let { ", your limit is ₹${rupees(it)}" } ?: "") +
-                    ". Pay it to Sndmart by UPI. You can pay any amount from ₹100: the app opens again by itself once your cash is below the limit." +
+                    ". Pay it to Myzaar by UPI. You can pay any amount from ₹100: the app opens again by itself once your cash is below the limit." +
                     (codLimitRule(status)?.let { "\n\n$it" } ?: ""),
                 style = MaterialTheme.typography.bodyMedium
             )

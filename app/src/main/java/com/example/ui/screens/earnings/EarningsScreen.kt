@@ -220,7 +220,7 @@ fun EarningsScreen(
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "Cash from delivered cash orders is added automatically. Hand it over at your Sndmart hub.",
+                                    text = "Cash from delivered cash orders is added automatically. Hand it over at your Myzaar hub.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Slate900.copy(alpha = 0.85f)
                                 )
@@ -413,7 +413,7 @@ fun EarningItemCard(earning: DeliveryEarning) {
             ) {
                 val walletNote = when (earning.source) {
                     "cash_adjust" -> "COD cash you held, cut from your earnings automatically"
-                    "slot_guarantee" -> "Your slot trip pay was less than the waiting amount, so Sndmart added the rest"
+                    "slot_guarantee" -> "Your slot trip pay was less than the waiting amount, so Myzaar added the rest"
                     "slot_penalty" -> "Slot cancelled late or not completed"
                     else -> null
                 }

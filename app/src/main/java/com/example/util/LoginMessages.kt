@@ -23,6 +23,6 @@ object LoginMessages {
         400, 401, 403, 422 -> "That code is wrong or too old. Check it, or ask for a new one."
         429 -> "Too many tries. Please wait a minute and try again."
         null -> "No internet connection. Please try again."
-        else -> if (status >= 500) "Sndmart is busy right now. Please try again in a minute." else fallback
+        else -> if (status >= 500) "Myzaar is busy right now. Please try again in a minute." else fallback
     }
 }

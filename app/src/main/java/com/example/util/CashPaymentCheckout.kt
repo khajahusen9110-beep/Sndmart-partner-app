@@ -17,7 +17,7 @@ object CashPaymentCheckout {
             put("amount", order.amount)
             put("currency", order.currency?.ifBlank { null } ?: "INR")
             put("order_id", order.razorpayOrderId)
-            put("name", "Sndmart")
+            put("name", "Myzaar")
             put("description", description)
             put("method", JSONObject().put("upi", true).put("card", false).put("netbanking", false).put("wallet", false).put("paylater", false))
             put("modal", JSONObject().put("ondismiss", true))

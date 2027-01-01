@@ -138,7 +138,7 @@ private fun RunningSlotPart(b: ShiftBooking, now: Long) {
         Text(
             when {
                 !b.missedOk -> "You missed more orders than allowed, so the waiting amount is lost for this slot. Trip pay and incentives still count."
-                b.topUpIfKept > 0 -> "Stay online and accept every order: you get at least ${rs(b.waitingAmount)} for this slot (Sndmart adds ${rs(b.topUpIfKept)} if orders stay few)."
+                b.topUpIfKept > 0 -> "Stay online and accept every order: you get at least ${rs(b.waitingAmount)} for this slot (Myzaar adds ${rs(b.topUpIfKept)} if orders stay few)."
                 else -> "Your trip pay is already more than the waiting amount. Keep going!"
             },
             color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp
@@ -266,7 +266,7 @@ fun SlotsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${SlotFormat.dayLabel(o.date, now)}, ${SlotFormat.time12(o.startTime)} – ${SlotFormat.time12(o.endTime)}", fontWeight = FontWeight.Bold)
                     RuleLine(Icons.Filled.Bolt, "You get orders before partners without a slot.")
-                    RuleLine(Icons.Filled.Savings, "Waiting amount ${rs(o.waitingAmount)}: if your trip pay in the slot is less, Sndmart adds the rest. Incentives are extra.")
+                    RuleLine(Icons.Filled.Savings, "Waiting amount ${rs(o.waitingAmount)}: if your trip pay in the slot is less, Myzaar adds the rest. Incentives are extra.")
                     RuleLine(Icons.Filled.Timer, "Stay online ${board?.rules?.minOnlinePct ?: 90}% of the slot and ${missRule(board?.rules?.maxMissed ?: 0)}.")
                     RuleLine(
                         Icons.Filled.EventBusy,
@@ -509,7 +509,7 @@ private fun HistoryCard(b: ShiftBooking) {
         "completed" -> Triple("Completed", Green, GreenSoft)
         "no_show" -> Triple("No-show", Red, RedSoft)
         "late_cancelled" -> Triple("Late cancel", AmberDark, AmberSoft)
-        "admin_cancelled" -> Triple("Cancelled by Sndmart", Muted, Color(0xFFF1F5F9))
+        "admin_cancelled" -> Triple("Cancelled by Myzaar", Muted, Color(0xFFF1F5F9))
         else -> Triple("Cancelled", Muted, Color(0xFFF1F5F9))
     }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White), border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {

@@ -80,7 +80,7 @@ fun CollectOnlineCard(isTrip: Boolean, shopCount: Int, amount: Double, onShowQr:
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "UPI QR dikhao — paisa seedha Sndmart account me jaayega, aapke paas cash nahi aayega. Pay hote hi apne aap verify ho jaayega.",
+                text = "UPI QR dikhao — paisa seedha Myzaar account me jaayega, aapke paas cash nahi aayega. Pay hote hi apne aap verify ho jaayega.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

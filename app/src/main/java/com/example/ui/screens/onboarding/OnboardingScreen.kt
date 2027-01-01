@@ -113,7 +113,7 @@ private fun Form(
         Steps(step, form, ::go)
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when {
-                ui.status == "rejected" -> Note("Sent back by Sndmart: ${ui.reason ?: "please check your details and photos."}", AmberContainer, AmberOnContainer)
+                ui.status == "rejected" -> Note("Sent back by Myzaar: ${ui.reason ?: "please check your details and photos."}", AmberContainer, AmberOnContainer)
                 ui.otherLogin != null -> Note("A partner with this contact number is already there. They log in with the number ending in ${ui.otherLogin}. If that is you, log out and use that number.", AmberContainer, AmberOnContainer)
                 ui.resumed -> Note("Welcome back. Your answers are saved, go on from here.", EmeraldContainer, EmeraldOnContainer)
             }
@@ -137,7 +137,7 @@ private fun Form(
                 }
                 else -> {
                     Section("Photos of your documents") {
-                        Text("Only the Sndmart team sees them. Take the photo in good light so that every word can be read.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Only the Myzaar team sees them. Take the photo in good light so that every word can be read.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         DocumentRow("Aadhaar card", Icons.Default.Badge, form.aadhaarPath != null, ui.uploadingAadhaar, ui.aadhaarError) { pickAadhaar.launch(image) }
                         if (!form.isCycle) DocumentRow("Driving licence", Icons.Default.CreditCard, form.licencePath != null, ui.uploadingLicence, ui.licenceError) { pickLicence.launch(image) }
                     }

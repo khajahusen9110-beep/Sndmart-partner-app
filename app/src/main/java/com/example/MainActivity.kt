@@ -463,7 +463,7 @@ fun MainAppRoot(viewModel: MainViewModel, onUpdateApp: () -> Unit = {}, onPayCas
                         topBar = {
                             DeliveryTopAppBar(
                                 title = when (currentTab) {
-                                    MainNavigationTab.DASHBOARD -> "Sndmart Partner"
+                                    MainNavigationTab.DASHBOARD -> "Myzaar Partner"
                                     MainNavigationTab.DELIVERIES -> "Deliveries"
                                     MainNavigationTab.HELPER -> "Quick Helper"
                                     MainNavigationTab.EARNINGS -> "Earnings & Payouts"
